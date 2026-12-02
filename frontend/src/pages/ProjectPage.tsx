@@ -536,7 +536,8 @@ export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { project: shellProject } = useProjectShell();
+  const { project: shellProject, removeCheck } = useProjectShell();
+  const projectChecks = shellProject.tests;
   const [confirmModal, confirmModalContextHolder] = Modal.useModal();
 
   const [project, setProject] = useState<ProjectWorkspace | null>(null);
@@ -623,7 +624,7 @@ export default function ProjectPage() {
 
   const summary = project?.summary;
   const hasRunHistory = Boolean(summary?.lastRunAt || summary?.totalRuns30d);
-  const hasChecks = (project?.tests.length ?? 0) > 0;
+  const hasChecks = projectChecks.length > 0;
   const currentUserRole = project?.currentUserRole ?? null;
   const isViewer = currentUserRole === 'VIEWER';
   const isEditor = currentUserRole === 'EDITOR';
@@ -730,7 +731,6 @@ export default function ProjectPage() {
   };
   const projectHeaderDescription = savedProjectDescription || sectionDescriptions[activeTab];
 
-  const projectChecks = useMemo(() => project?.tests ?? [], [project]);
   const selectedAuthProfile = useMemo(
     () => authProfiles.find((profile) => profile.environmentId === authEnvironmentId) ?? null,
     [authEnvironmentId, authProfiles]
@@ -1297,7 +1297,7 @@ export default function ProjectPage() {
   const handleRunCheck = async (testId: string, event?: MouseEvent) => {
     event?.stopPropagation();
     try {
-      const check = project?.tests.find((test) => test.id === testId);
+      const check = projectChecks.find((test) => test.id === testId);
       const dataCaseIndex = getFirstEnabledDataCaseIndex(check);
       if (dataCaseIndex === null) {
         message.error(t('editor.noEnabledCases'));
@@ -1331,7 +1331,7 @@ export default function ProjectPage() {
 
     setCheckRunLoading(true);
     try {
-      const check = project?.tests.find((test) => test.id === runCheckId);
+      const check = projectChecks.find((test) => test.id === runCheckId);
       const dataCaseIndex = getFirstEnabledDataCaseIndex(check);
       if (dataCaseIndex === null) {
         message.error(t('editor.noEnabledCases'));
@@ -1358,9 +1358,9 @@ export default function ProjectPage() {
   };
 
   const handleDeleteCheck = async (testId: string) => {
-    await deleteTest(testId);
-    message.success(t('project.checkDeleted'));
-    await load();
+      await deleteTest(testId);
+      removeCheck(testId);
+      message.success(t('project.checkDeleted'));
   };
 
   const handleDuplicateCheck = async (check: ProjectCheck) => {
@@ -1986,7 +1986,7 @@ export default function ProjectPage() {
 
           {activeTab === 'overview' && <Col span={24}>
             <Row gutter={[16, 16]}>
-              <Col xs={24} sm={12} lg={8}><StatCard title={t('project.checksTitle')} value={summary?.checksCount ?? 0} description={t('project.checksCount')} /></Col>
+              <Col xs={24} sm={12} lg={8}><StatCard title={t('project.checksTitle')} value={projectChecks.length} description={t('project.checksCount')} /></Col>
               <Col xs={24} sm={12} lg={8}><StatCard title={t('project.lastResult')} value={summary?.lastResult ? <RunStatusBadge status={summary.lastResult} /> : t('common.noRunsYet')} description={summary?.lastRunAt ? formatRelativeTime(summary.lastRunAt, t, locale) : t('projects.notEvaluated')} /></Col>
               <Col xs={24} sm={12} lg={8}><StatCard title={t('project.passRate')} value={summary?.passRate30d == null ? '—' : `${summary.passRate30d}%`} description={summary?.totalRuns30d ? t('project.passRateDetail', { passed: summary.passedRuns30d, total: summary.totalRuns30d }) : summary?.lastRunAt ? t('dashboard.noRecentRunsInPeriod') : t('project.noRunsYet')} /></Col>
               <Col xs={24} sm={12} lg={8}><StatCard title={t('project.activeSchedules')} value={summary?.activeSchedulesCount ?? 0} description={t('project.projectSchedules')} /></Col>
@@ -2827,7 +2827,7 @@ export default function ProjectPage() {
                         <Col xs={24} sm={12}>
                           <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.checks')}</Text>
-                            <Text style={{ display: 'block', marginTop: 4 }}>{summary?.checksCount ?? 0}</Text>
+                            <Text style={{ display: 'block', marginTop: 4 }}>{projectChecks.length}</Text>
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>

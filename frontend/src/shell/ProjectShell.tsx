@@ -73,6 +73,27 @@ export default function ProjectShell() {
     );
   }
 
-  const outletContext: ProjectShellOutletContext = { project, reloadProject: loadProject };
+  const outletContext: ProjectShellOutletContext = {
+  project,
+  reloadProject: loadProject,
+  removeCheck: (testId) => {
+    setProject((current) => {
+      if (!current || current.id !== projectId) return current;
+
+      const tests = current.tests.filter((test) => test.id !== testId);
+      if (tests.length === current.tests.length) return current;
+
+      return {
+        ...current,
+        tests,
+        summary: {
+          ...current.summary,
+          checksCount: tests.length,
+        },
+      };
+    });
+  },
+};
+
   return <Outlet context={outletContext} />;
 }
