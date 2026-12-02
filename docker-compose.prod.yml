@@ -1,0 +1,25 @@
+# Apply after docker-compose.yml. Keep the frontend behind an access-controlled
+# gateway when exposing /vnc/, which does not use WrightTest's login.
+services:
+  postgres:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  novnc:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+
+  frontend:
+    ports: !override
+      - "${FRONTEND_HOST_PORT:?Set FRONTEND_HOST_PORT to a loopback binding in .env}:80"
+    build:
+      args:
+        VITE_BACKEND_URL: /api
+        VITE_NOVNC_URL: /vnc
+    environment:
+      VITE_BACKEND_URL: /api
+      VITE_NOVNC_URL: /vnc
