@@ -10,13 +10,48 @@ export type PublicLocale = {
 };
 
 let activeLocaleRequest: Promise<PublicLocale> | null = null;
+const LOCALE_CACHE_KEY = `wt_public_locale:${BACKEND_URL}`;
+const builtInMessages: Record<string, Record<string, string>> = { en: englishMessages, 'ru-RU': russianMessages };
+
+function isPublicLocale(value: unknown): value is PublicLocale {
+  if (!value || typeof value !== 'object') return false;
+  const { activeLocale, messages } = value as Partial<PublicLocale>;
+  if (typeof activeLocale !== 'string') return false;
+  try {
+    if (Intl.getCanonicalLocales(activeLocale)[0] !== activeLocale) return false;
+  } catch {
+    return false;
+  }
+  return !!messages && typeof messages === 'object' && !Array.isArray(messages) &&
+    Object.entries(messages).every(([key, message]) =>
+      !['__proto__', 'prototype', 'constructor'].includes(key) && typeof message === 'string');
+}
+
+function readCachedLocale() {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(LOCALE_CACHE_KEY) ?? 'null');
+    if (isPublicLocale(value)) return value;
+  } catch {
+    // The public cache is optional; a failed read must not block startup.
+  }
+}
+
+function localeBundle(locale: PublicLocale) {
+  return { ...builtInMessages[locale.activeLocale], ...locale.messages };
+}
+
+const cachedLocale = readCachedLocale();
+i18n.on('languageChanged', (locale) => {
+  document.documentElement.lang = locale;
+});
 
 void i18n.use(initReactI18next).init({
   resources: {
     en: { translation: englishMessages },
-    'ru-RU': { translation: russianMessages }
+    'ru-RU': { translation: russianMessages },
+    ...(cachedLocale ? { [cachedLocale.activeLocale]: { translation: localeBundle(cachedLocale) } } : {})
   },
-  lng: 'en',
+  lng: cachedLocale?.activeLocale ?? 'en',
   fallbackLng: 'en',
   load: 'currentOnly',
   keySeparator: false,
@@ -25,29 +60,24 @@ void i18n.use(initReactI18next).init({
   returnNull: false
 });
 
-i18n.on('languageChanged', (locale) => {
-  document.documentElement.lang = locale;
-});
-
 export function loadInstanceLocale() {
   if (activeLocaleRequest) return activeLocaleRequest;
 
   const request = (async () => {
-    const response = await fetch(`${BACKEND_URL}/localization/public`);
+    const response = await fetch(`${BACKEND_URL}/localization/public`, { signal: AbortSignal.timeout(10_000) });
     if (!response.ok) throw new Error('Could not load the active interface language');
-    const locale = await response.json() as PublicLocale;
+    const locale: unknown = await response.json();
+    if (!isPublicLocale(locale)) throw new Error('Invalid interface language response');
 
     // Rebuild the active bundle so deleted overrides do not linger in this tab.
     i18n.removeResourceBundle(locale.activeLocale, 'translation');
-    if (locale.activeLocale === 'ru-RU') {
-      i18n.addResourceBundle(locale.activeLocale, 'translation', russianMessages, true, true);
-    } else if (locale.activeLocale === 'en') {
-      i18n.addResourceBundle(locale.activeLocale, 'translation', englishMessages, true, true);
-    }
-    if (Object.keys(locale.messages).length > 0) {
-      i18n.addResourceBundle(locale.activeLocale, 'translation', locale.messages, true, true);
-    }
+    i18n.addResourceBundle(locale.activeLocale, 'translation', localeBundle(locale));
     await i18n.changeLanguage(locale.activeLocale);
+    try {
+      window.localStorage.setItem(LOCALE_CACHE_KEY, JSON.stringify(locale));
+    } catch {
+      // A failed write must not discard a language that was already loaded.
+    }
     return locale;
   })();
 

@@ -7,15 +7,15 @@ import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
-import { EmptyState as DesignEmptyState, StatCard } from '../design-system';
-import { getDashboard, getProjects, runTest, runTestWithEnvironment } from '../api/client';
+import { EmptyState as DesignEmptyState, ErrorState, StatCard } from '../design-system';
+import { getDashboard, runTest, runTestWithEnvironment } from '../api/client';
+import { useAppShell } from '../shell/ShellContext';
 import type {
   DashboardChartPoint,
   DashboardFlakyCheck,
   DashboardIssue,
   DashboardRecentRun,
-  DashboardResponse,
-  ProjectSummary
+  DashboardResponse
 } from '../types';
 import {
   Area,
@@ -73,24 +73,26 @@ function EmptyState({ title, description, actions }: { title: string; descriptio
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const { projects } = useAppShell();
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const [days, setDays] = useState(30);
   const [projectId, setProjectId] = useState<string | undefined>(undefined);
   const [reloadTick, setReloadTick] = useState(0);
   const [data, setData] = useState<DashboardResponse | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [rerunning, setRerunning] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    Promise.all([getProjects(), getDashboard(days, projectId)])
-      .then(([projectResponse, dashboardResponse]) => {
-        setProjects(projectResponse);
-        setData(dashboardResponse);
-      })
-      .finally(() => setLoading(false));
+    void getDashboard(days, projectId, controller.signal)
+      .then(
+        (dashboard) => { if (!controller.signal.aborted) setData(dashboard); },
+        () => { if (!controller.signal.aborted) setData(null); }
+      )
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
   }, [days, projectId, reloadTick]);
 
   const projectOptions = useMemo(
@@ -155,10 +157,16 @@ export default function DashboardPage() {
           </Space>
         </div>
 
-        {loading || !data ? (
+        {loading ? (
           <Card style={{ borderRadius: 20 }}>
             <Text type="secondary">{t('dashboard.loading')}</Text>
           </Card>
+        ) : !data ? (
+          <ErrorState
+            title={t('dashboard.loadError')}
+            retryLabel={t('common.tryAgain')}
+            onRetry={() => setReloadTick((current) => current + 1)}
+          />
         ) : (
           <>
             <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>

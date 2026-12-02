@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import axios from 'axios';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 
 const TOKEN_KEY = 'wt_token';
@@ -10,6 +11,8 @@ interface AuthContextType {
   canCreateProject: boolean;
   isSystemAdmin: boolean;
   ready: boolean;
+  sessionUnavailable: boolean;
+  retrySessionValidation: () => void;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -22,25 +25,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [email, setEmail] = useState<string | null>(() => localStorage.getItem(EMAIL_KEY));
   const [canCreateProject, setCanCreateProject] = useState(false);
   const [isSystemAdmin, setIsSystemAdmin] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [validatedToken, setValidatedToken] = useState<string | null>(null);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [validationAttempt, setValidationAttempt] = useState(0);
+  const activeToken = useRef(token);
+  const ready = !token || token === validatedToken;
+
+  const logout = useCallback(() => {
+    activeToken.current = null;
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(EMAIL_KEY);
+    setToken(null);
+    setEmail(null);
+    setCanCreateProject(false);
+    setIsSystemAdmin(false);
+    setValidatedToken(null);
+    setSessionUnavailable(false);
+  }, []);
+
+  const retrySessionValidation = useCallback(() => {
+    setSessionUnavailable(false);
+    setValidationAttempt((attempt) => attempt + 1);
+  }, []);
 
   useEffect(() => {
     const requestId = api.interceptors.request.use((config) => {
-      if (token) {
-        config.headers = config.headers ?? {};
-        config.headers.Authorization = `Bearer ${token}`;
-      }
+      if (activeToken.current) config.headers.set('Authorization', `Bearer ${activeToken.current}`);
       return config;
     });
 
     const responseId = api.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (error?.response?.status === 401) {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(EMAIL_KEY);
-          setToken(null);
-          setEmail(null);
+        // A route can reject other credentials (such as the current password) without invalidating the session.
+        if (axios.isAxiosError<{ error?: string }>(error) && error.response?.status === 401 &&
+          error.response.data?.error === 'Unauthorized' && activeToken.current &&
+          error.config?.headers.get('Authorization') === `Bearer ${activeToken.current}`) {
+          logout();
         }
         return Promise.reject(error);
       }
@@ -50,47 +71,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       api.interceptors.request.eject(requestId);
       api.interceptors.response.eject(responseId);
     };
-  }, [token]);
+  }, [logout]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (!token || token === validatedToken) return;
+    const controller = new AbortController();
 
     async function validateSession() {
-      if (!token) {
-        if (!cancelled) setReady(true);
-        return;
-      }
-
       try {
-        const { data } = await api.get<{ userId: string; email: string; canCreateProject: boolean; isSystemAdmin: boolean }>('/auth/me');
-        if (!cancelled && data.email && data.email !== email) {
-          localStorage.setItem(EMAIL_KEY, data.email);
-          setEmail(data.email);
-        }
-        if (!cancelled) {
-          setCanCreateProject(Boolean(data.canCreateProject));
-          setIsSystemAdmin(Boolean(data.isSystemAdmin));
-        }
-      } catch {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(EMAIL_KEY);
-        if (!cancelled) {
-          setToken(null);
-          setEmail(null);
-          setCanCreateProject(false);
-          setIsSystemAdmin(false);
-        }
-      } finally {
-        if (!cancelled) setReady(true);
+        const { data } = await api.get<{ email: string; canCreateProject: boolean; isSystemAdmin: boolean }>('/auth/me', {
+          signal: controller.signal,
+          timeout: 10_000
+        });
+        if (controller.signal.aborted || activeToken.current !== token) return;
+        localStorage.setItem(EMAIL_KEY, data.email);
+        setEmail(data.email);
+        setCanCreateProject(Boolean(data.canCreateProject));
+        setIsSystemAdmin(Boolean(data.isSystemAdmin));
+        setValidatedToken(token);
+      } catch (error) {
+        if (controller.signal.aborted || activeToken.current !== token) return;
+        if (axios.isAxiosError(error) && error.response?.status === 401) logout();
+        else setSessionUnavailable(true);
       }
     }
 
     void validateSession();
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [token, validatedToken, validationAttempt, logout]);
 
   const login = async (nextEmail: string, password: string) => {
     const { data } = await api.post<{ token: string; email: string; canCreateProject: boolean; isSystemAdmin: boolean }>('/auth/login', {
@@ -100,20 +109,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(EMAIL_KEY, data.email);
+    activeToken.current = data.token;
     setToken(data.token);
     setEmail(data.email);
     setCanCreateProject(Boolean(data.canCreateProject));
     setIsSystemAdmin(Boolean(data.isSystemAdmin));
-    setReady(true);
-  };
-
-  const logout = () => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(EMAIL_KEY);
-    setToken(null);
-    setEmail(null);
-    setCanCreateProject(false);
-    setIsSystemAdmin(false);
+    setValidatedToken(data.token);
   };
 
   const changePassword = async (currentPassword: string, newPassword: string) => {
@@ -126,10 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     canCreateProject,
     isSystemAdmin,
     ready,
+    sessionUnavailable,
+    retrySessionValidation,
     login,
     logout,
     changePassword
-  }), [token, email, canCreateProject, isSystemAdmin, ready]);
+  }), [token, email, canCreateProject, isSystemAdmin, ready, sessionUnavailable, retrySessionValidation, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

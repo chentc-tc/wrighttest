@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Drawer, Layout, Select, Tooltip, Typography } from 'antd';
 import {
   AppstoreOutlined,
@@ -10,7 +10,7 @@ import {
   RightOutlined,
   TranslationOutlined
 } from '@ant-design/icons';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { getProjects } from '../api/client';
 import appLogo from '../assets/wrighttest_logo.png';
@@ -27,69 +27,45 @@ const { Sider, Content } = Layout;
 const { Text, Title } = Typography;
 const SIDEBAR_STORAGE_KEY = 'wt_sidebar_collapsed';
 
-function readCachedProjects(cacheKey: string) {
-  try {
-    const value = window.sessionStorage.getItem(cacheKey);
-    return value ? JSON.parse(value) as ProjectSummary[] : [];
-  } catch {
-    return [];
-  }
-}
-
 export default function AppShell() {
   const navigate = useNavigate();
-  const { email, isSystemAdmin } = useAuth();
+  const { isSystemAdmin } = useAuth();
   const { t } = useTranslation();
-  const projectsCacheKey = `wt_projects:${email ?? 'anonymous'}`;
+  const isProjectsPage = Boolean(useMatch('/projects'));
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [project, setProject] = useState<AppShellProject | null>(null);
-  const [projects, setProjects] = useState<ProjectSummary[]>(() => readCachedProjects(projectsCacheKey));
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true'
   );
+  const requestVersion = useRef(0);
+
+  const reloadProjects = useCallback(async () => {
+    const version = ++requestVersion.current;
+    setProjectsLoading(true);
+    try {
+      const next = await getProjects();
+      if (version === requestVersion.current) setProjects(next);
+    } catch {
+      // 加载失败时保留上一次成功获取的列表。
+    } finally {
+      if (version === requestVersion.current) setProjectsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const cachedProjects = readCachedProjects(projectsCacheKey);
-    if (cachedProjects.length > 0) {
-      setProjects(cachedProjects);
-      return;
+    if (requestVersion.current === 0 || isProjectsPage) {
+      void reloadProjects();
     }
-
-    let cancelled = false;
-    void getProjects()
-      .then((availableProjects) => {
-        if (!cancelled) {
-          setProjects(availableProjects);
-          window.sessionStorage.setItem(projectsCacheKey, JSON.stringify(availableProjects));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setProjects([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectsCacheKey]);
+  }, [isProjectsPage, reloadProjects]);
 
   useEffect(() => {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarCollapsed));
   }, [sidebarCollapsed]);
 
-  const projectOptions = useMemo(() => {
-    const options = projects.map((availableProject) => ({
-      id: availableProject.id,
-      name: availableProject.name
-    }));
-    if (project) {
-      const currentIndex = options.findIndex((option) => option.id === project.id);
-      if (currentIndex === -1) {
-        options.unshift({ id: project.id, name: project.name });
-      } else {
-        options[currentIndex] = { id: project.id, name: project.name };
-      }
-    }
-    return options;
-  }, [project, projects]);
+  const projectOptions = projects;
 
   const visibleConfiguration = projectConfigurationNavigation.filter(
     (item) => !item.ownerOnly || project?.role === 'OWNER'
@@ -121,6 +97,7 @@ export default function AppShell() {
         <Select
           aria-label={t('common.switchProject')}
           value={project?.id}
+          labelRender={({ label }) => label ?? project?.name}
           placeholder={t('nav.selectProject')}
           onChange={openProject}
           options={projectOptions.map((option) => ({
@@ -216,7 +193,7 @@ export default function AppShell() {
   );
 
   return (
-    <AppShellProvider value={{ project, setProject }}>
+    <AppShellProvider value={{ project, setProject, projects, projectsLoading, reloadProjects }}>
       <Layout className={sidebarCollapsed ? 'wt-app-shell wt-app-shell--collapsed' : 'wt-app-shell'}>
         <Sider
           className="wt-app-shell__sider"

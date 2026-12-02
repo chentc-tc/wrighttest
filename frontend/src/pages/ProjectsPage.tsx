@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useAppShell } from '../shell/ShellContext';
 import {
   Button,
   Card,
@@ -37,7 +38,7 @@ import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import { useAuth } from '../context/AuthContext';
 import { StatCard } from '../design-system';
-import { createProject, deleteProject, getProjects, updateProject } from '../api/client';
+import { createProject, deleteProject, updateProject } from '../api/client';
 import { getProjectDescription } from '../utils/projectSettings';
 import type { ProjectHealth, ProjectSummary } from '../types';
 
@@ -85,8 +86,7 @@ export default function ProjectsPage() {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'en';
   const { canCreateProject } = useAuth();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { projects, projectsLoading: loading, reloadProjects: load } = useAppShell();
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -96,18 +96,6 @@ export default function ProjectsPage() {
   const [renameForm] = Form.useForm<{ name: string }>();
   const navigate = useNavigate();
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      setProjects(await getProjects());
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-  }, []);
 
   const totals = useMemo(() => {
     const checks = projects.reduce((sum, project) => sum + project.checksCount, 0);
@@ -295,6 +283,7 @@ export default function ProjectsPage() {
                     loading={loading}
                     pagination={false}
                     tableLayout="fixed"
+                    scroll={{ x: 'max-content' }}
                     rowClassName={() => 'clickable-row'}
                     onRow={(row) => ({
                       onClick: () => navigate(`/projects/${row.id}`)
@@ -435,6 +424,7 @@ export default function ProjectsPage() {
                         title: t('projects.actions'),
                         key: 'actions',
                         width: 136,
+                        fixed: 'right',
                         align: 'right',
                         render: (_, row) => (
                           <Space size={8}>

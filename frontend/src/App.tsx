@@ -4,7 +4,7 @@ import { ConfigProvider, Spin } from 'antd';
 import enUS from 'antd/locale/en_US';
 import ruRU from 'antd/locale/ru_RU';
 import { useTranslation } from 'react-i18next';
-import { wrightTestTheme } from './design-system';
+import { ErrorState, wrightTestTheme } from './design-system';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AppShell from './shell/AppShell';
 import ProjectShell from './shell/ProjectShell';
@@ -54,12 +54,41 @@ function LocalizedRoutes() {
   const antLocale = i18n.resolvedLanguage?.toLowerCase().startsWith('ru') ? ruRU : enUS;
 
   useEffect(() => {
-    void loadInstanceLocale().catch(() => undefined);
+    let loaded = false;
+    const refreshLocale = () => {
+      if (!loaded) void loadInstanceLocale().then(() => { loaded = true; }, () => undefined);
+    };
+    refreshLocale();
+    window.addEventListener('online', refreshLocale);
+    window.addEventListener('focus', refreshLocale);
+    return () => {
+      window.removeEventListener('online', refreshLocale);
+      window.removeEventListener('focus', refreshLocale);
+    };
   }, []);
 
   return (
     <ConfigProvider theme={wrightTestTheme} locale={antLocale}>
-      <Suspense fallback={<Spin fullscreen /> }>
+      <SessionRoutes />
+    </ConfigProvider>
+  );
+}
+
+function SessionRoutes() {
+  const { t } = useTranslation();
+  const { ready, sessionUnavailable, retrySessionValidation } = useAuth();
+
+  if (sessionUnavailable) {
+    return (
+      <main className="wt-surface-page" style={{ maxWidth: 640, margin: '48px auto', padding: 24 }}>
+        <ErrorState title={t('auth.sessionUnavailable')} retryLabel={t('common.tryAgain')} onRetry={retrySessionValidation} />
+      </main>
+    );
+  }
+  if (!ready) return <Spin fullscreen />;
+
+  return (
+    <Suspense fallback={<Spin fullscreen />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
@@ -96,7 +125,6 @@ function LocalizedRoutes() {
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
-      </Suspense>
-    </ConfigProvider>
+    </Suspense>
   );
 }

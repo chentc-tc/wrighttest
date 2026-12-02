@@ -36,6 +36,7 @@
   "auth.password": "Password",
   "auth.signIn": "Sign in",
   "auth.invalidCredentials": "Invalid email or password",
+  "auth.sessionUnavailable": "Your session could not be verified. Check the connection and try again.",
   "language.pageTitle": "Instance language",
   "language.pageDescription": "Choose the interface language for everyone using this WrightTest installation.",
   "language.interfaceLanguage": "Interface language",
@@ -118,6 +119,7 @@
   ,"dashboard.title": "Dashboard"
   ,"dashboard.description": "Global health across projects, browser checks, schedules, and runs."
   ,"dashboard.loading": "Loading dashboard..."
+  ,"dashboard.loadError": "The dashboard could not be loaded. Check the connection and try again."
   ,"dashboard.totalRuns": "Total runs"
   ,"dashboard.selectedPeriod": "Selected period"
   ,"dashboard.passRate": "Pass rate"

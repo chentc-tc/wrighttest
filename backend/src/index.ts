@@ -133,10 +133,17 @@ async function start() {
 
     if (isPublic) return;
 
-    try {
-      const authorization = req.headers.authorization;
-      const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const bearer = req.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    // Reject invalid JWTs separately from failures while looking up the account.
+    if (!bearer?.startsWith('wtm_')) {
+      try {
+        await req.jwtVerify();
+      } catch {
+        return reply.status(401).send({ error: 'Unauthorized' });
+      }
+    }
 
+    try {
       if (bearer?.startsWith('wtm_')) {
         const tokenHash = createHash('sha256').update(bearer).digest('hex');
         const now = new Date();
@@ -159,8 +166,6 @@ async function start() {
         });
         if (updated.count !== 1) return reply.status(401).send({ error: 'Unauthorized' });
         req.user = { userId: apiToken.user.id, email: apiToken.user.email, authMethod: 'apiToken' };
-      } else {
-        await req.jwtVerify();
       }
       const payload = req.user as { userId?: string; email?: string } | undefined;
       if (!payload?.userId || !payload.email) {
@@ -175,8 +180,9 @@ async function start() {
       if (!user || user.email !== payload.email) {
         return reply.status(401).send({ error: 'Unauthorized' });
       }
-    } catch {
-      return reply.status(401).send({ error: 'Unauthorized' });
+    } catch (error) {
+      req.log.error({ err: error }, 'Could not verify the account in the database');
+      return reply.status(503).send({ error: 'Authentication service unavailable' });
     }
   });
 

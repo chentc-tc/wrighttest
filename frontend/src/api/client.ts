@@ -116,9 +116,11 @@ export const deleteLanguagePack = (locale: string) =>
 export const getProjects = () =>
   api.get<ProjectSummary[]>('/projects').then((r) => r.data);
 
-export const getDashboard = (days: number, projectId?: string) =>
+export const getDashboard = (days: number, projectId?: string, signal?: AbortSignal) =>
   api
     .get<DashboardResponse>('/dashboard', {
+      signal,
+      timeout: 10_000,
       params: { days, ...(projectId ? { projectId } : {}) }
     })
     .then((r) => r.data);

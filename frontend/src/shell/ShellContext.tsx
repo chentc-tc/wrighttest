@@ -1,5 +1,5 @@
 import { createContext, useContext, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import type { ProjectRole } from '../types';
+import type { ProjectRole, ProjectSummary } from '../types';
 
 export type AppShellProject = {
   id: string;
@@ -10,6 +10,9 @@ export type AppShellProject = {
 type AppShellContextValue = {
   project: AppShellProject | null;
   setProject: Dispatch<SetStateAction<AppShellProject | null>>;
+  projects: ProjectSummary[];
+  projectsLoading: boolean;
+  reloadProjects: () => Promise<void>;
 };
 
 const AppShellContext = createContext<AppShellContextValue | null>(null);

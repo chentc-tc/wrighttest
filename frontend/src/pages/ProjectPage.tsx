@@ -81,6 +81,7 @@ import AppFooter from '../components/AppFooter';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState, ErrorState, PageHeader, StatCard } from '../design-system';
 import { useProjectShell } from '../shell/ProjectShellContext';
+import { useAppShell } from '../shell/ShellContext';
 import {
   clearProjectSettingsDraft,
   getProjectDefaultDeviceOptions,
@@ -536,7 +537,8 @@ export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { project: shellProject, removeCheck } = useProjectShell();
+  const { project: shellProject, removeCheck, reloadProject } = useProjectShell();
+  const { reloadProjects } = useAppShell();
   const projectChecks = shellProject.tests;
   const [confirmModal, confirmModalContextHolder] = Modal.useModal();
 
@@ -1545,26 +1547,30 @@ export default function ProjectPage() {
       return;
     }
 
-    setSavingProject(true);
-    try {
-      if (nextName !== project.name) {
-        const updated = await updateProject(project.id, { name: nextName });
-        setProject((current) => (current ? { ...current, ...updated, name: updated.name } : current));
-      }
-      writeProjectSettingsDraft(project.id, {
-        description: nextDescription,
-        defaultEnvironmentId: nextDefaultEnvironmentId,
-        defaultDevice: projectDefaultDevice
-      });
-      setProjectDescription(nextDescription);
-      setSavedProjectDescription(nextDescription);
-      setProjectDefaultEnvironmentId(nextDefaultEnvironmentId);
-      message.success(t('projectSettings.savedToast'));
-      await load();
-    } finally {
-      setSavingProject(false);
+  const nameChanged = nextName !== project.name;
+  setSavingProject(true);
+  try {
+    if (nameChanged) {
+      await updateProject(project.id, { name: nextName });
     }
-  };
+    writeProjectSettingsDraft(project.id, {
+      description: nextDescription,
+      defaultEnvironmentId: nextDefaultEnvironmentId,
+      defaultDevice: projectDefaultDevice
+    });
+    setProjectDescription(nextDescription);
+    setSavedProjectDescription(nextDescription);
+    setProjectDefaultEnvironmentId(nextDefaultEnvironmentId);
+    message.success(t('projectSettings.savedToast'));
+    if (nameChanged) {
+      await Promise.all([reloadProjects(), reloadProject()]);
+    } else {
+      await load();
+    }
+  } finally {
+    setSavingProject(false);
+  }
+};
 
   const handleResetProjectSettings = () => {
     if (!project) return;
