@@ -74,6 +74,7 @@ model Test {
   environmentId            String?
   useProjectAuthentication Boolean            @default(true)
   projectId                String
+  sortOrder                Int?
   project                  Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   environment              Environment?       @relation(fields: [environmentId], references: [id], onDelete: SetNull)
   createdAt                DateTime           @default(now())
@@ -82,6 +83,8 @@ model Test {
   runBatches               TestRunBatch[]
   schedules                Schedule[]
   authProfiles             ProjectAuthState[] @relation("AuthCheck")
+
+  @@index([projectId, sortOrder, createdAt, id])
 }
 
 model TestRun {

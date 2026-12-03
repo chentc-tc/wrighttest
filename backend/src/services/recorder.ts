@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { v4 as uuidv4 } from 'uuid';
 import { chromium, devices, firefox, webkit } from 'playwright';
 import { resolveBrowserUrl } from '../utils/runtime-url';
-import { resolveDeviceConfig } from '../utils/devices';
+import { isCustomDesktopDevice, resolveDeviceConfig } from '../utils/devices';
 import { deriveSelectorCandidates } from '../utils/selector-variants';
 import type { Step } from '../types/step';
 import type { AuthStorageState } from './auth-state-storage';
@@ -34,7 +34,6 @@ let startingRecording = false;
 const BACKEND_DIR = fs.existsSync(path.resolve(process.cwd(), 'src', 'index.ts'))
   ? process.cwd()
   : path.resolve(process.cwd(), 'backend');
-const DESKTOP_DEVICE_PRESETS = new Set(['Desktop Chrome', 'Desktop Chrome HiDPI']);
 
 function getBrowserExecutablePath(browserType: 'chromium' | 'firefox' | 'webkit') {
   switch (browserType) {
@@ -366,7 +365,7 @@ export async function startRecording(
     const resolvedUrl = resolveBrowserUrl(startUrl);
     const browserUrl = inDocker ? resolveDockerRecordingUrl(resolvedUrl) : resolvedUrl;
     const browserOutputFile = inDocker ? `/recordings/${id}.ts` : outputFile;
-    const deviceArgs = device && !DESKTOP_DEVICE_PRESETS.has(device) ? ['--device', device] : [];
+    const deviceArgs = device && !isCustomDesktopDevice(device) ? ['--device', device] : [];
     const { viewport } = resolveDeviceConfig(device);
     const viewportArgs = viewport ? ['--viewport-size', `${viewport.width},${viewport.height}`] : [];
     const storageArgs = storageFile

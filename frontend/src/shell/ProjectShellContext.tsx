@@ -5,6 +5,7 @@ export type ProjectShellOutletContext = {
   project: ProjectWorkspace;
   reloadProject: () => Promise<void>;
   removeCheck: (testId: string) => void;
+  applyCheckOrder: (checkIds: string[]) => void;
 };
 
 export function useProjectShell() {

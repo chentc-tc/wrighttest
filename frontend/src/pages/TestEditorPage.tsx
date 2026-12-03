@@ -4,6 +4,7 @@ import type { MenuProps } from 'antd';
 import { DownOutlined, DownloadOutlined, PlayCircleOutlined, StopOutlined, VideoCameraOutlined, WarningOutlined } from '@ant-design/icons';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import desktopViewport from '../../../shared/desktop-viewport.json';
 import { api, createTest, getDatabaseConnections, getDevices, getEnvironments, getProject, getProjectVariables, getTest, startRecording, stopRecording, updateTest, validateTestSteps, runTestWithEnvironment, runAllEnabledTestCases, type ProjectVariable } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
@@ -230,6 +231,7 @@ function formatStepIssueSummary(step: Step, index: number, issue: StepIssue, t: 
 
 export default function TestEditorPage() {
   const { t } = useTranslation();
+  const defaultDeviceLabel = `${t('editor.desktop')} ${desktopViewport.width} × ${desktopViewport.height}`;
   const { isSystemAdmin } = useAuth();
   const { projectId, testId } = useParams<{ projectId?: string; testId?: string }>();
   const { setProject: setShellProject } = useAppShell();
@@ -976,7 +978,7 @@ export default function TestEditorPage() {
 
   const getDeviceLabel = () => {
     const value = selectedDevice;
-    if (!value) return 'Desktop 1280px';
+    if (!value) return defaultDeviceLabel;
     return deviceOptions.find((device) => device.value === value)?.label ?? value;
   };
 
@@ -1222,7 +1224,7 @@ export default function TestEditorPage() {
                       <Select
                         allowClear
                         disabled={isReadOnly}
-                        placeholder={t('editor.devicePlaceholder')}
+                        placeholder={defaultDeviceLabel}
                         options={[
                           {
                             label: t('editor.desktop'),

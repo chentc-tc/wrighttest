@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { BrowserContextOptions } from 'playwright';
 import type { Step } from '../types/step';
+import { resolveDeviceConfig } from '../utils/devices';
 import type { ValidationReport } from './validator';
 import type { AuthStorageState } from './auth-state-storage';
 
@@ -9,7 +11,7 @@ type ValidateRequest = {
   projectId?: string;
   url: string;
   steps: Step[];
-  device?: string;
+  deviceConfig: BrowserContextOptions;
   storageState?: AuthStorageState;
 };
 
@@ -61,7 +63,7 @@ export async function runValidationInSubprocess(
     projectId: undefined,
     url,
     steps,
-    device,
+    deviceConfig: resolveDeviceConfig(device),
     storageState
   } satisfies ValidateRequest);
 

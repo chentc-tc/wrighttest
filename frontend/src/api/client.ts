@@ -159,6 +159,11 @@ export const updateProject = (id: string, data: { name: string }) =>
 export const getProject = (id: string) =>
   api.get<ProjectWorkspace>(`/projects/${id}`).then((r) => r.data);
 
+export const moveProjectCheck = (
+  projectId: string,
+  move: { checkId: string; targetCheckId: string; placement: 'before' | 'after' }
+) => api.patch<{ checkIds: string[] }>(`/projects/${projectId}/tests/order`, move).then((r) => r.data.checkIds);
+
 export const getProjectMembers = (projectId: string) =>
   api.get<ProjectMember[]>(`/projects/${projectId}/members`).then((r) => r.data);
 

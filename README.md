@@ -18,7 +18,7 @@
 - **Smart Locators** - uses `getByRole`, `getByLabel`, `href` instead of fragile CSS paths
 - **Assertions Builder** - configure visibility, text, value, URL, title, checked state, and element-count assertions
 - **HTTP/API checks** - send HTTP requests with variables, response assertions, and typed capture in regular Checks
-- **Device Presets** - run desktop 1280px by default or emulate iPhone 15, Pixel 7, iPad and other devices
+- **Device Presets** - run desktop checks at 1920×1080 by default or emulate iPhone 15, Pixel 7, iPad and other devices
 - **Environments, variables, and authentication** - combine typed project, environment, test-data, run-input, and runtime values; optionally reuse encrypted Playwright storage state per environment
 - **Database checks** - connect PostgreSQL, MySQL, or Supabase PostgreSQL databases; run bounded, parameterized SQL steps and verify results inside existing Checks and Suites ([setup and limits](./docs/database-testing.md))
 - **Data-driven checks** - define named scenario cases, run one selected case, or queue all enabled cases as a batch
@@ -393,8 +393,9 @@ See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setu
 
 ## 🖥 Devices
 
-If no device is selected, WrightTest uses the default desktop browser context (`1280x720`). The device selector only stores explicit overrides such as:
+When the device field is empty, WrightTest records, validates, and runs desktop checks with a 1920×1080 viewport and a device scale factor of 1. The device selector can save explicit overrides such as:
 
+- `Desktop 1920 × 1080 (1080p)`
 - `Desktop 1280px`
 - `Desktop 1920px (HiDPI)`
 - mobile and tablet presets from Playwright

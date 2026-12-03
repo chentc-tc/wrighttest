@@ -1,7 +1,7 @@
 import '../setup-playwright-env';
 import { Worker, Job } from 'bullmq';
 import type { Prisma } from '@prisma/client';
-import { devices, type Page } from 'playwright';
+import type { Page } from 'playwright';
 import { expect } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -11,6 +11,7 @@ import { testQueuePrefix, type TestJobData } from './queue';
 import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from './batch-sequencer';
 import type { Step } from '../types/step';
 import { resolveBrowserUrl } from '../utils/runtime-url';
+import { isKnownDevice, resolveDeviceConfig } from '../utils/devices';
 import { resolveLocator } from '../utils/locator';
 import { isSecretVariableName, VariableContext, VariableEngineError } from '../utils/variable-context';
 import { completeSuiteChild, expireSuiteHandoffs, recoverSuiteRuns } from '../services/suite-runner';
@@ -233,9 +234,8 @@ async function runTest(job: Job<TestJobData>) {
   const isAuthRefresh = runSnapshot.runMode === 'AUTH_REFRESH';
 
   const steps = test.steps as unknown as Step[];
-  const deviceConfig = test.device && test.device in devices ? devices[test.device as keyof typeof devices] : {};
-
-  if (test.device && !(test.device in devices)) {
+  const deviceConfig = resolveDeviceConfig(test.device);
+  if (test.device && !isKnownDevice(test.device)) {
     console.warn(`[Worker] Unknown device "${test.device}", using desktop`);
   }
 

@@ -27,6 +27,15 @@ function withoutChecks(project: ProjectWorkspace, removed: ReadonlySet<string>):
   return { ...project, tests, summary: { ...project.summary, checksCount: tests.length } };
 }
 
+function withCheckOrder(project: ProjectWorkspace, checkIds?: string[]): ProjectWorkspace {
+  if (!checkIds) return project;
+  const positions = new Map(checkIds.map((id, index) => [id, index]));
+  const tests = [...project.tests].sort((a, b) =>
+    (positions.get(a.id) ?? checkIds.length) - (positions.get(b.id) ?? checkIds.length)
+  );
+  return { ...project, tests };
+}
+
 export default function ProjectShell() {
   const { projectId } = useParams<{ projectId: string }>();
   return projectId ? <ProjectWorkspaceShell key={projectId} projectId={projectId} /> : null;
@@ -38,7 +47,11 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [issue, setIssue] = useState<ProjectLoadIssue | null>(null);
-  const projectLoadRef = useRef<{ promise: Promise<void>; removedChecks: Set<string> } | null>(null);
+  const projectLoadRef = useRef<{
+    promise: Promise<void>;
+    removedChecks: Set<string>;
+    orderedCheckIds?: string[];
+  } | null>(null);
   const retryAtRef = useRef(0);
 
   const loadProject = useCallback((retryAutomatically = true) => {
@@ -49,7 +62,10 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
     setIssue(null);
     const removedChecks = new Set<string>();
     const promise = getProject(projectId)
-      .then((nextProject) => setProject(withoutChecks(nextProject, removedChecks)))
+      .then((nextProject) => setProject(withCheckOrder(
+        withoutChecks(nextProject, removedChecks),
+        projectLoadRef.current?.orderedCheckIds
+      )))
       .catch((error: unknown) => {
         const response = axios.isAxiosError(error) ? error.response : undefined;
         const status = response?.status;
@@ -123,6 +139,10 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
       projectLoadRef.current?.removedChecks.add(testId);
       setProject((current) => current ? withoutChecks(current, new Set([testId])) : current);
     },
+    applyCheckOrder: (checkIds) => {
+      if (projectLoadRef.current) projectLoadRef.current.orderedCheckIds = checkIds;
+      setProject((current) => current ? withCheckOrder(current, checkIds) : current);
+    }
   };
 
   return (

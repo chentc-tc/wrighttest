@@ -4,6 +4,33 @@ import http from 'node:http';
 import test from 'node:test';
 import { parseAuthStorageState } from '../src/services/auth-state-storage';
 import { runValidationInSubprocess } from '../src/services/validation-runner';
+import { getAvailableDevices } from '../src/utils/devices';
+
+test('validation applies the advertised desktop presets and the 1080p default', { timeout: 15_000 }, async () => {
+  const html = `<!doctype html><main></main><script>
+    document.querySelector('main').textContent = [innerWidth, innerHeight, devicePixelRatio].join('x');
+  </script>`;
+  const url = `data:text/html,${encodeURIComponent(html)}`;
+
+  const desktop1080p = getAvailableDevices().find((device) => device.label === 'Desktop 1920 × 1080 (1080p)');
+  assert.ok(desktop1080p);
+  const presets = [
+    [undefined, '1920x1080x1'],
+    [desktop1080p.value, '1920x1080x1'],
+    ['Desktop Chrome', '1280x720x1'],
+    ['Desktop Chrome HiDPI', '1920x1080x2']
+  ] as const;
+
+  for (const [device, dimensions] of presets) {
+    const report = await runValidationInSubprocess(url, [{
+      action: 'assertVisible',
+      selector: `page.getByText('${dimensions}', { exact: true })`
+    }], device);
+
+    assert.equal(report.valid, true, `${device ?? 'default'}: ${JSON.stringify(report.results)}`);
+    assert.deepEqual(report.results.map((result) => result.status), ['ok']);
+  }
+});
 
 test('authenticated validation keeps the backend event loop available', { timeout: 15_000 }, async () => {
   const server = http.createServer((request, response) => {

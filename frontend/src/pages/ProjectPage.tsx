@@ -63,6 +63,7 @@ import {
   getSuites,
   checkUserExists,
   importTestSpec,
+  moveProjectCheck,
   runSuite,
   runAllEnabledTestCases,
   runTestWithEnvironment,
@@ -77,6 +78,7 @@ import {
 } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
+import CheckOrderHandle, { type CheckDragState, type CheckDropTarget } from '../components/CheckOrderHandle';
 import ProjectRunHistory from '../components/ProjectRunHistory';
 import RunListItem, { RunErrorSummary } from '../components/RunListItem';
 import RunResultButton from '../components/RunResultButton';
@@ -538,7 +540,7 @@ export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { project: shellProject, removeCheck, reloadProject } = useProjectShell();
+  const { project: shellProject, removeCheck, reloadProject, applyCheckOrder } = useProjectShell();
   const { reloadProjects } = useAppShell();
   const projectChecks = shellProject.tests;
   const [confirmModal, confirmModalContextHolder] = Modal.useModal();
@@ -550,6 +552,8 @@ export default function ProjectPage() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [checkDrag, setCheckDrag] = useState<CheckDragState | null>(null);
+  const [savingCheckOrder, setSavingCheckOrder] = useState(false);
   const activeTab = resolveTabFromPathname(location.pathname);
   const [importing, setImporting] = useState(false);
   const [runCheckModalOpen, setRunCheckModalOpen] = useState(false);
@@ -1368,6 +1372,30 @@ export default function ProjectPage() {
       message.success(t('project.checkDeleted'));
   };
 
+  const handleMoveCheck = async (checkId: string, target: CheckDropTarget) => {
+    if (!canWriteProject || savingCheckOrder) return;
+    setSavingCheckOrder(true);
+    try {
+      const checkIds = await moveProjectCheck(shellProject.id, { checkId, ...target });
+      applyCheckOrder(checkIds);
+    } catch {
+      message.error(t('project.checkOrderSaveFailed'));
+      await reloadProject();
+    } finally {
+      setSavingCheckOrder(false);
+    }
+  };
+
+  const updateCheckDrag = (drag: CheckDragState | null) => {
+    setCheckDrag((current) =>
+      current?.checkId === drag?.checkId &&
+      current?.target?.targetCheckId === drag?.target?.targetCheckId &&
+      current?.target?.placement === drag?.target?.placement
+        ? current
+        : drag
+    );
+  };
+
   const handleDuplicateCheck = async (check: ProjectCheck) => {
     try {
       const created = await createTest(projectId!, {
@@ -1825,6 +1853,29 @@ export default function ProjectPage() {
   })();
 
   const checkColumns = [
+    ...(canWriteProject ? [{
+      key: 'checkOrder',
+      width: 44,
+      className: 'wt-check-order-cell',
+      render: (_: unknown, row: ProjectCheck, index: number) => (
+        <CheckOrderHandle
+          checkId={row.id}
+          checkName={row.name}
+          disabled={savingCheckOrder || projectChecks.length < 2}
+          onDragChange={updateCheckDrag}
+          onMove={(target) => void handleMoveCheck(row.id, target)}
+          onMoveByStep={async (direction) => {
+            const adjacent = projectChecks[index + direction];
+            if (adjacent) {
+              await handleMoveCheck(row.id, {
+                targetCheckId: adjacent.id,
+                placement: direction < 0 ? 'before' : 'after'
+              });
+            }
+          }}
+        />
+      )
+    }] : []),
     {
       title: t('project.check'),
       dataIndex: 'name',
@@ -2180,10 +2231,17 @@ export default function ProjectPage() {
                   />
                 ) : hasChecks ? (
                   <Table<ProjectCheck>
+                    className="wt-project-checks-table"
                     dataSource={projectChecks}
                     rowKey="id"
                     pagination={false}
-                    rowClassName={() => 'clickable-row'}
+                    rowClassName={(row) => {
+                      if (row.id === checkDrag?.checkId) return 'clickable-row wt-check-order-source';
+                      if (row.id === checkDrag?.target?.targetCheckId) {
+                        return `clickable-row wt-check-order-${checkDrag.target.placement}`;
+                      }
+                      return 'clickable-row';
+                    }}
                     onRow={(row) => ({ onClick: () => openCheck(row.id) })}
                     columns={checkColumns as never}
                   />

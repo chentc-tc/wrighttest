@@ -9,6 +9,7 @@ import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../
 import { deleteAuthStateArtifact, resolveAuthStateForExecution } from '../services/auth-state';
 import path from 'node:path';
 import { resolveArtifactPath } from '../services/artifact-path';
+import { moveProjectCheck, projectCheckOrder } from '../services/check-order';
 
 const urlOrTemplate = z.string().refine((value) => {
   if (value.includes('{{')) return true;
@@ -30,6 +31,12 @@ const ValidateStepsSchema = z.object({
   environmentId: z.string().optional(),
   useProjectAuthentication: z.boolean().default(true)
 });
+
+const MoveCheckSchema = z.object({
+  checkId: z.string().min(1),
+  targetCheckId: z.string().min(1),
+  placement: z.enum(['before', 'after'])
+}).refine(({ checkId, targetCheckId }) => checkId !== targetCheckId);
 
 function normalizeDevice(device?: string | null) {
   if (device === undefined) return undefined;
@@ -64,8 +71,25 @@ export async function testRoutes(fastify: FastifyInstance) {
     return prisma.test.findMany({
       where: { projectId: req.params.projectId },
       include: { _count: { select: { runs: true } } },
-      orderBy: { createdAt: 'desc' }
+      orderBy: projectCheckOrder
     });
+  });
+
+  fastify.patch<{ Params: { projectId: string } }>('/projects/:projectId/tests/order', async (req, reply) => {
+    const move = MoveCheckSchema.safeParse(req.body);
+    if (!move.success) return reply.status(400).send({ error: 'Invalid check move' });
+
+    const { projectId } = req.params;
+    const { userId } = getAuthUser(req);
+    try {
+      await requireProjectRole(projectId, userId, ['OWNER', 'EDITOR']);
+    } catch (error) {
+      return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+    }
+
+    const checkIds = await moveProjectCheck(projectId, move.data);
+    if (!checkIds) return reply.status(404).send({ error: 'Check not found in this project' });
+    return { checkIds };
   });
 
   fastify.get<{ Params: { id: string } }>('/tests/:id', async (req, reply) => {

@@ -79,6 +79,55 @@ test('legacy and unknown project routes resolve predictably', async ({ page, wor
   await expect(page.getByText('Page not found', { exact: true })).toBeVisible();
 });
 
+test('checks can be reordered and new checks append to the saved order', async ({ page, workspace }) => {
+  const projectPath = `/projects/${workspace.projectId}/checks`;
+  const testsPath = `/projects/${workspace.projectId}/tests`;
+  const checkLinks = page.locator('.wt-project-checks-table tbody').getByRole('link');
+  const createdIds: string[] = [];
+  const createCheck = async (name: string) => {
+    const url = 'data:text/html,<title>Check ordering fixture</title>';
+    const response = await workspace.adminApi.post(testsPath, {
+      data: { name, url, steps: [{ action: 'goto', value: url }] }
+    });
+    expect(response.ok()).toBeTruthy();
+    createdIds.push(((await response.json()) as { id: string }).id);
+  };
+
+  try {
+    await createCheck('Module 02');
+    await createCheck('Module 03');
+    await openAuthenticatedPage(page, workspace.owner, projectPath);
+    await expect(checkLinks).toHaveText([workspace.checkName, 'Module 02', 'Module 03']);
+
+    const handle = page.getByRole('button', { name: 'Move Module 03' });
+    const firstRow = page.getByRole('row').filter({
+      has: page.getByRole('link', { name: workspace.checkName, exact: true })
+    });
+    await handle.hover();
+    const firstBounds = await firstRow.boundingBox();
+    expect(firstBounds).not.toBeNull();
+    await page.mouse.down();
+    await page.mouse.move(firstBounds!.x + 20, firstBounds!.y + 8, { steps: 8 });
+    await expect(firstRow).toHaveClass(/wt-check-order-before/);
+    await page.mouse.up();
+    await expect(checkLinks).toHaveText(['Module 03', workspace.checkName, 'Module 02']);
+
+    await page.reload();
+    await expect(checkLinks).toHaveText(['Module 03', workspace.checkName, 'Module 02']);
+    await createCheck('Module 04');
+    await page.reload();
+    await expect(checkLinks).toHaveText(['Module 03', workspace.checkName, 'Module 02', 'Module 04']);
+
+    await handle.press('ArrowDown');
+    await expect(checkLinks).toHaveText([workspace.checkName, 'Module 03', 'Module 02', 'Module 04']);
+    await openAuthenticatedPage(page, workspace.viewer, projectPath);
+    await expect(checkLinks).toHaveText([workspace.checkName, 'Module 03', 'Module 02', 'Module 04']);
+    await expect(page.getByRole('button', { name: /^Move / })).toHaveCount(0);
+  } finally {
+    for (const id of createdIds) await workspace.adminApi.delete(`/tests/${id}`);
+  }
+});
+
 test('check opens in the editor and its fields can be edited without saving', async ({ page, workspace }) => {
   await openAuthenticatedPage(page, workspace.owner, `/projects/${workspace.projectId}/checks`);
   await page.getByRole('link', { name: workspace.checkName }).click();

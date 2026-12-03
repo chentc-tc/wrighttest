@@ -1,4 +1,4 @@
-import { chromium, devices } from 'playwright';
+import { chromium } from 'playwright';
 
 const ALLOWED_LOCATOR_PREFIXES = [
   'page.getByRole(',
@@ -106,12 +106,6 @@ function resolveBrowserUrl(rawUrl) {
   } catch {
     return rawUrl;
   }
-}
-
-function resolveDeviceConfig(device) {
-  if (!device) return {};
-  if (device in devices) return devices[device];
-  return {};
 }
 
 function escapeQuoted(value) {
@@ -267,14 +261,14 @@ async function performValidationAction(page, step, selector) {
   }
 }
 
-async function validateSteps(url, steps, device, storageState) {
+async function validateSteps(url, steps, deviceConfig, storageState) {
   const results = [];
   const canNavigateInitialUrl = !hasUnresolvedVariables(url);
   let pageKnown = canNavigateInitialUrl;
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
-    ...resolveDeviceConfig(device),
+    ...deviceConfig,
     ...(storageState ? { storageState } : {})
   });
   const page = await context.newPage();
@@ -542,7 +536,7 @@ async function readStdin() {
 async function main() {
   const rawInput = await readStdin();
   const payload = JSON.parse(rawInput);
-  const report = await validateSteps(payload.url, payload.steps ?? [], payload.device, payload.storageState);
+  const report = await validateSteps(payload.url, payload.steps ?? [], payload.deviceConfig, payload.storageState);
   process.stdout.write(JSON.stringify(report));
 }
 

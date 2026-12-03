@@ -12,6 +12,7 @@ import {
   requireProjectRole,
 } from '../utils/project-access';
 import { deleteAuthStateArtifact } from '../services/auth-state';
+import { projectCheckOrder } from '../services/check-order';
 
 type ProjectListItem = {
   id: string;
@@ -249,7 +250,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
               }
             }
           },
-          orderBy: { createdAt: 'desc' }
+          orderBy: projectCheckOrder
         },
         suites: {
           select: {
