@@ -1,4 +1,4 @@
-# Apply after docker-compose.yml. Keep the frontend behind an access-controlled
+# Apply after docker-compose-dev.yml. Keep the frontend behind an access-controlled
 # gateway when exposing /vnc/, which does not use WrightTest's login.
 services:
   postgres:

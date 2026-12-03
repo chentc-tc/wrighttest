@@ -35,6 +35,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnvironment)
     },
     server: {
+      host: env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : undefined,
       port: frontendPort,
       proxy: {
         '/api': {

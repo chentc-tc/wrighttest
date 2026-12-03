@@ -236,7 +236,8 @@ async function start() {
     return reply.redirect('/api/trace-viewer/', 302);
   });
 
-  await fastify.listen({ port, host: '0.0.0.0' });
+  const host = process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0';
+  await fastify.listen({ port, host });
 }
 
 void start().catch((error) => {

@@ -15,6 +15,7 @@ mcp-server/dist/
 backend/screenshots/
 backend/traces/
 backend/auth-states/
+backend/recordings/
 
 # Prisma
 backend/prisma/migrations/dev.db

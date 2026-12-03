@@ -13,43 +13,59 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport);
 }
 
+async function expectRunItemToFit(item: ReturnType<Page['locator']>) {
+  expect(await item.evaluate((element) => {
+    const card = element.closest('.ant-card')!;
+    return card.scrollWidth <= card.clientWidth && element.scrollWidth <= element.clientWidth;
+  })).toBe(true);
+  const dateLineCount = await item.locator('time').evaluate((time) => {
+    const range = document.createRange();
+    range.selectNodeContents(time);
+    return range.getClientRects().length;
+  });
+  expect(dateLineCount).toBe(1);
+}
+
 test('AppShell and ProjectShell remain usable at foundation viewports', async ({ page, workspace }) => {
   await fs.mkdir(outputDirectory, { recursive: true });
   const createdAt = new Date().toISOString();
+  const failedCheckName = `Failing check ${'LongCheckName'.repeat(20)}`;
+  const errorLine = `Expected locator to be visible: ${'LongLocator'.repeat(20)}`;
+  const failedRun = { id: 'visual-failed-run', error: `\u001b[31m${errorLine}\u001b[39m\nCall log: waiting for locator` };
   const projectSummary = {
     id: workspace.projectId,
     name: workspace.projectName,
     createdAt,
     updatedAt: createdAt,
     currentUserRole: 'OWNER',
-    checksCount: 1,
+    checksCount: 2,
     activeSchedulesCount: 0,
     alertChannelsCount: 0,
     alertChannelTypes: [],
-    lastRunAt: null,
-    lastRunStatus: null,
-    passRate30d: null,
-    totalRuns30d: 0,
+    lastRunAt: createdAt,
+    lastRunStatus: 'FAILED',
+    passRate30d: 0,
+    totalRuns30d: 1,
     passedRuns30d: 0,
-    failedRuns30d: 0,
-    failedChecks: 0,
+    failedRuns30d: 1,
+    failedChecks: 1,
     flakyChecks: 0,
-    health: 'no_runs'
+    health: 'failing'
   };
   const projectWorkspace = {
     ...projectSummary,
     summary: {
-      checksCount: 1,
-      lastResult: null,
-      lastRunAt: null,
-      passRate30d: null,
-      totalRuns30d: 0,
-      passedRuns30d: 0,
-      failedRuns30d: 0,
+      checksCount: projectSummary.checksCount,
+      lastResult: projectSummary.lastRunStatus,
+      lastRunAt: projectSummary.lastRunAt,
+      passRate30d: projectSummary.passRate30d,
+      totalRuns30d: projectSummary.totalRuns30d,
+      passedRuns30d: projectSummary.passedRuns30d,
+      failedRuns30d: projectSummary.failedRuns30d,
       activeSchedulesCount: 0,
       alertChannelsCount: 0,
-      avgDurationMs: null,
-      failedChecks: 0,
+      avgDurationMs: 1000,
+      failedChecks: projectSummary.failedChecks,
       flakyChecks: 0
     },
     tests: [{
@@ -73,21 +89,64 @@ test('AppShell and ProjectShell remain usable at foundation viewports', async ({
       latestRun: null,
       scheduleCount: 0,
       schedules: []
+    }, {
+      id: 'visual-failed-check',
+      projectId: workspace.projectId,
+      name: failedCheckName,
+      url: 'data:text/html,<title>WrightTest E2E</title>',
+      steps: [],
+      testData: [],
+      useProjectAuthentication: false,
+      createdAt,
+      runCount: 1,
+      lastRunAt: createdAt,
+      lastRunStatus: 'FAILED',
+      lastRunDurationMs: 1000,
+      latestRun: failedRun,
+      scheduleCount: 0,
+      schedules: []
     }],
     suites: []
   };
+  const dashboardCheck = {
+    testId: 'visual-failed-check',
+    checkName: failedCheckName,
+    projectId: workspace.projectId,
+    projectName: workspace.projectName,
+    environmentId: null
+  };
   const dashboard = {
     summary: {
-      total: 0,
+      total: 1,
       passed: 0,
-      failed: 0,
+      failed: 1,
       passRate: 0,
-      avgDurationMs: 0,
-      activeFailures: 0,
+      avgDurationMs: 1000,
+      activeFailures: 1,
       flakyChecks: 0
     },
-    recentRuns: [],
-    activeIssues: [],
+    recentRuns: [{
+      ...dashboardCheck,
+      runId: failedRun.id,
+      status: 'FAILED',
+      durationMs: 1000,
+      startedAt: createdAt,
+      trigger: 'Schedule',
+      scheduleName: 'Visual regression schedule'
+    }],
+    activeIssues: [{
+      ...dashboardCheck,
+      status: 'Failed',
+      latestRunId: failedRun.id,
+      latestRunAt: createdAt,
+      latestFailedRunId: failedRun.id,
+      latestFailedAt: createdAt,
+      latestRunStatus: 'FAILED',
+      errorSummary: failedRun.error.split('\n')[0],
+      passedRuns: 0,
+      failedRuns: 1,
+      totalRuns: 1
+    }],
     flakyChecks: [],
     chart: []
   };
@@ -199,6 +258,40 @@ test('AppShell and ProjectShell remain usable at foundation viewports', async ({
   };
 
   await openAuthenticatedPage(page, workspace.owner, '/dashboard');
+
+  const attention = page.locator('.ant-card').filter({ has: page.getByText('Needs attention', { exact: true }) }).getByRole('listitem');
+  const recentRun = page.locator('.ant-card').filter({ has: page.getByText('Recent runs', { exact: true }) }).getByRole('listitem');
+  await expect(attention).toBeVisible();
+  await expect(recentRun).toBeVisible();
+  for (const width of [320, 1200, 1780]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expectNoHorizontalOverflow(page);
+    await expectRunItemToFit(attention);
+    await expectRunItemToFit(recentRun);
+  }
+  const dashboardError = attention.getByText(errorLine, { exact: true });
+  expect(await dashboardError.textContent()).toBe(errorLine);
+  await dashboardError.focus();
+  await expect(page.getByRole('tooltip')).toHaveText(errorLine);
+  await expect(attention.getByRole('button', { name: 'Rerun' })).toBeEnabled();
+  await expect(attention.getByRole('button', { name: 'Edit check' })).toBeEnabled();
+  await expect(recentRun.getByRole('button', { name: 'Open', exact: true })).toBeEnabled();
+
+  await page.goto(routes[1].path);
+  const failure = page.locator('.wt-check-run-list').getByRole('listitem');
+  await expect(failure).toBeVisible();
+  for (const width of [390, 1780]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expectNoHorizontalOverflow(page);
+    await expectRunItemToFit(failure);
+  }
+  const errorSummary = failure.getByText(errorLine, { exact: true });
+  expect(await errorSummary.textContent()).toBe(errorLine);
+  await errorSummary.hover();
+  const tooltip = page.getByRole('tooltip');
+  await expect(tooltip).toContainText('Call log: waiting for locator');
+  await expect(failure.getByRole('link', { name: 'Open result' })).toHaveAttribute('href', `/runs/${failedRun.id}`);
+  await expect(failure.getByRole('button', { name: 'Rerun' })).toBeEnabled();
 
   for (const width of [1440, 1280, 1024, 768]) {
     await page.setViewportSize({ width, height: 1000 });

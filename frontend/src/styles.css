@@ -108,6 +108,14 @@ a {
   min-width: 0;
 }
 
+.wt-editor-recording-preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  border: 1px solid var(--wt-color-border);
+  border-radius: 8px;
+}
+
 .wt-editor-step-card {
   width: 100%;
   min-width: 0;
@@ -171,6 +179,59 @@ a {
     padding-top: 4px;
   }
 }
+.wt-check-run-list {
+  display: grid;
+  gap: var(--wt-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wt-check-run-list__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--wt-space-2);
+  padding: var(--wt-space-3) var(--wt-space-4);
+  border: 1px solid var(--wt-color-border);
+  border-radius: var(--wt-radius-xlarge);
+}
+
+.wt-check-run-list__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wt-space-2);
+}
+
+.wt-check-run-list__name.ant-btn {
+  display: block;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+  font-weight: var(--wt-font-weight-semibold);
+}
+
+.wt-check-run-list__item time {
+  white-space: nowrap;
+}
+
+.wt-check-run-list__summary,
+.wt-check-run-list__project {
+  display: block;
+}
+
+.wt-check-run-list__project {
+  font-size: var(--wt-font-size-caption);
+}
+
+.wt-check-run-list__diagnostic {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
  .wt-project-variable-mobile { display: none; }
 
 @media (max-width: 767px) {

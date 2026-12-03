@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 COPY start.sh /start.sh
+COPY fluxbox-init /root/.fluxbox/init
 RUN chmod +x /start.sh
 
 ENV DISPLAY=:99

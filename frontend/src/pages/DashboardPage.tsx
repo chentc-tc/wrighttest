@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
+import RunListItem, { RunErrorSummary } from '../components/RunListItem';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState as DesignEmptyState, ErrorState, StatCard } from '../design-system';
 import { getDashboard, runTest, runTestWithEnvironment } from '../api/client';
@@ -14,7 +15,6 @@ import type {
   DashboardChartPoint,
   DashboardFlakyCheck,
   DashboardIssue,
-  DashboardRecentRun,
   DashboardResponse
 } from '../types';
 import {
@@ -107,7 +107,7 @@ export default function DashboardPage() {
   const handleOpenCheck = (testId: string) => navigate(`/tests/${testId}/edit`);
   const handleOpenRuns = () => navigate('/runs');
 
-  const handleRerun = async (row: DashboardRecentRun | DashboardIssue) => {
+  const handleRerun = async (row: DashboardIssue) => {
     setRerunning(row.testId);
     try {
       const result = row.environmentId
@@ -133,7 +133,7 @@ export default function DashboardPage() {
     <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f7f3ff 0%, #eef4ff 55%, #ffffff 100%)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1440, width: '100%', margin: '0 auto' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, marginBottom: 24 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, marginBottom: 24 }}>
           <div>
             <Title level={2} style={{ margin: 0 }}>{t('dashboard.title')}</Title>
             <Text type="secondary">{t('dashboard.description')}</Text>
@@ -239,68 +239,40 @@ export default function DashboardPage() {
                     </div>
                   ) : (
                     <>
-                      <Table
-                        dataSource={visibleIssues}
-                        rowKey={(row) => row.testId}
-                        pagination={false}
-                        size="small"
-                        columns={[
-                        {
-                          title: t('common.check'),
-                          dataIndex: 'checkName',
-                          render: (value: string, row: DashboardIssue) => (
-                            <Space direction="vertical" size={0}>
-                      <Button type="link" style={{ padding: 0, height: 'auto' }} onClick={() => handleOpenCheck(row.testId)}>
-                        {value}
-                      </Button>
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                {row.projectName}
-                              </Text>
-                            </Space>
-                          )
-                        },
-                        {
-                          title: t('common.status'),
-                          dataIndex: 'status',
-                          render: (value: DashboardIssue['status']) => {
-                            const color = value === 'Flaky' ? 'gold' : 'red';
-                            return <Tag color={color}>{value === 'Flaky' ? t('common.flaky') : t('common.failed')}</Tag>;
-                          }
-                        },
-                        {
-                          title: t('dashboard.lastFailureOrRun'),
-                          render: (_: unknown, row: DashboardIssue) => (
-                            <Space direction="vertical" size={0}>
-                              <Text>{row.errorSummary ?? t('dashboard.latestRunFailed')}</Text>
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                {formatRelativeTime(row.latestRunAt, t)}
-                              </Text>
-                            </Space>
-                          )
-                        },
-                        {
-                          title: t('common.actions'),
-                          render: (_: unknown, row: DashboardIssue) => (
+                      <ul className="wt-check-run-list">
+                        {visibleIssues.map((issue) => (
+                          <RunListItem
+                            key={issue.testId}
+                            name={issue.checkName}
+                            projectName={issue.projectName}
+                            status={issue.status === 'Flaky' ? <Tag color="gold">{t('common.flaky')}</Tag> : <RunStatusBadge status="FAILED" />}
+                            onOpenCheck={() => handleOpenCheck(issue.testId)}
+                          >
+                            <RunErrorSummary error={issue.errorSummary} fallback={t('dashboard.latestRunFailed')} />
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              <time dateTime={issue.latestRunAt} title={formatShortDate(issue.latestRunAt, locale)}>
+                                {formatRelativeTime(issue.latestRunAt, t)}
+                              </time>
+                            </Text>
                             <Space wrap>
-                              <Button size="small" onClick={() => handleOpenRun(row.latestFailedRunId)}>
+                              <Button size="small" onClick={() => handleOpenRun(issue.latestFailedRunId)}>
                                 {t('common.openResult')}
                               </Button>
-                              <Button size="small" onClick={() => void handleRerun(row)} loading={rerunning === row.testId}>
+                              <Button size="small" onClick={() => void handleRerun(issue)} loading={rerunning === issue.testId}>
                                 {t('dashboard.rerun')}
                               </Button>
-                              <Button size="small" onClick={() => handleOpenCheck(row.testId)}>
+                              <Button size="small" onClick={() => handleOpenCheck(issue.testId)}>
                                 {t('dashboard.editCheck')}
                               </Button>
                             </Space>
-                          )
-                        }
-                        ]}
-                      />
-                    {hasMoreIssues && (
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-                        <Button onClick={handleOpenRuns}>{t('dashboard.viewAllIssues')}</Button>
-                      </div>
-                    )}
+                          </RunListItem>
+                        ))}
+                      </ul>
+                      {hasMoreIssues && (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                          <Button onClick={handleOpenRuns}>{t('dashboard.viewAllIssues')}</Button>
+                        </div>
+                      )}
                     </>
                   )}
                 </Card>
@@ -345,67 +317,33 @@ export default function DashboardPage() {
                     />
                   ) : (
                     <>
-                      <Table
-                        dataSource={recentRuns}
-                        rowKey="runId"
-                        pagination={false}
-                        size="small"
-                        columns={[
-                          {
-                          title: t('common.check'),
-                            dataIndex: 'checkName',
-                            render: (value: string, row: DashboardRecentRun) => (
-                              <Space direction="vertical" size={0}>
-                                <Button type="link" style={{ padding: 0, height: 'auto' }} onClick={() => handleOpenCheck(row.testId)}>
-                                  {value}
-                                </Button>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                  {row.projectName}
-                                </Text>
-                              </Space>
-                            )
-                          },
-                          {
-                            title: t('common.status'),
-                            dataIndex: 'status',
-                            render: (status: DashboardRecentRun['status']) => <RunStatusBadge status={status} />
-                          },
-                          {
-                            title: t('common.duration'),
-                            dataIndex: 'durationMs',
-                            render: (value: number | null) => formatDuration(value, locale)
-                          },
-                          {
-                            title: t('common.started'),
-                            dataIndex: 'startedAt',
-                            render: (value: string) => (
-                              <Space direction="vertical" size={0}>
-                                <Text>{formatRelativeTime(value, t)}</Text>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
-                                  {formatShortDate(value, locale)}
-                                </Text>
-                              </Space>
-                            )
-                          },
-                          {
-                            title: t('common.trigger'),
-                            dataIndex: 'trigger',
-                            render: (value: string, row: DashboardRecentRun) => (
-                              <Tooltip title={row.scheduleName ?? undefined}>
-                                <Tag color={row.trigger === 'Schedule' ? 'blue' : 'default'}>{row.trigger === 'Schedule' ? t('common.schedule') : t('common.manual')}</Tag>
+                      <ul className="wt-check-run-list">
+                        {recentRuns.map((run) => (
+                          <RunListItem
+                            key={run.runId}
+                            name={run.checkName}
+                            projectName={run.projectName}
+                            status={<RunStatusBadge status={run.status} />}
+                            onOpenCheck={() => handleOpenCheck(run.testId)}
+                          >
+                            <Space wrap size={[8, 4]}>
+                              <Text>{formatRelativeTime(run.startedAt, t)}</Text>
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                <time dateTime={run.startedAt}>{formatShortDate(run.startedAt, locale)}</time>
+                              </Text>
+                            </Space>
+                            <Space wrap>
+                              <Text>{formatDuration(run.durationMs, locale)}</Text>
+                              <Tooltip title={run.scheduleName ?? undefined}>
+                                <Tag color={run.trigger === 'Schedule' ? 'blue' : 'default'}>{run.trigger === 'Schedule' ? t('common.schedule') : t('common.manual')}</Tag>
                               </Tooltip>
-                            )
-                          },
-                          {
-                            title: t('common.actions'),
-                            render: (_: unknown, row: DashboardRecentRun) => (
-                              <Button size="small" onClick={() => handleOpenRun(row.runId)}>
+                              <Button size="small" onClick={() => handleOpenRun(run.runId)}>
                                 {t('common.open')}
                               </Button>
-                            )
-                          }
-                        ]}
-                      />
+                            </Space>
+                          </RunListItem>
+                        ))}
+                      </ul>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
                         <Button onClick={handleOpenRuns}>{t('dashboard.viewAllRuns')}</Button>
                       </div>

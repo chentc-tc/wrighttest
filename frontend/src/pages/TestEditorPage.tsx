@@ -37,9 +37,10 @@ function resolveNoVncWebsocketPath(baseUrl: string) {
   try {
     const resolved = new URL(baseUrl, window.location.origin);
     const basePath = resolved.pathname.replace(/\/$/, '');
-    return `${basePath}/websockify`;
+    // noVNC adds the leading slash when it builds the WebSocket URL.
+    return `${basePath}/websockify`.replace(/^\//, '');
   } catch {
-    return '/websockify';
+    return 'websockify';
   }
 }
 
@@ -720,6 +721,27 @@ export default function TestEditorPage() {
     }
   };
 
+  const beginRecording = async (url: string, device?: string, environmentId?: string) => {
+    try {
+      const data = await startRecording(
+        url,
+        recordingProjectId || currentProjectId || projectId || '',
+        environmentId,
+        device,
+        useProjectAuthentication
+      );
+      setSessionId(data.sessionId);
+      setRecording(true);
+      setRecordModalOpen(false);
+      message.info(t('editor.recordingStarted'));
+    } catch (error) {
+      const responseError = error && typeof error === 'object' && 'response' in error
+        ? (error as { response?: { data?: { error?: string } } }).response?.data?.error
+        : null;
+      message.error(typeof responseError === 'string' ? responseError : t('editor.recordingStartFailed'));
+    }
+  };
+
   const handleStartRecording = async () => {
     if (isReadOnly) {
       message.warning(t('common.readOnly'));
@@ -735,6 +757,7 @@ export default function TestEditorPage() {
 
     const hasTemplate = url.includes('{{');
 
+    setRecordLoading(true);
     try {
       if (recordingProjectId) {
         const environments =
@@ -763,19 +786,11 @@ export default function TestEditorPage() {
         }
       }
 
-      const data = await startRecording(
-        url,
-        recordingProjectId || currentProjectId || projectId || '',
-        undefined,
-        device,
-        useProjectAuthentication
-      );
-      setSessionId(data.sessionId);
-      setRecording(true);
-      setRecordModalOpen(false);
-      message.info(t('editor.recordingStarted'));
+      await beginRecording(url, device);
     } catch {
       message.error(t('editor.recordingStartFailed'));
+    } finally {
+      setRecordLoading(false);
     }
   };
 
@@ -791,22 +806,7 @@ export default function TestEditorPage() {
 
     setRecordLoading(true);
     try {
-      const data = await startRecording(
-        url,
-        recordingProjectId || currentProjectId || projectId || '',
-        selectedRecordingEnvironmentId || undefined,
-        device,
-        useProjectAuthentication
-      );
-      setSessionId(data.sessionId);
-      setRecording(true);
-      setRecordModalOpen(false);
-      message.info(t('editor.recordingStarted'));
-    } catch (error) {
-      const responseError = error && typeof error === 'object' && 'response' in error
-        ? (error as { response?: { data?: { error?: string } } }).response?.data?.error
-        : null;
-      message.error(typeof responseError === 'string' ? responseError : t('editor.recordingStartFailed'));
+      await beginRecording(url, device, selectedRecordingEnvironmentId);
     } finally {
       setRecordLoading(false);
     }
@@ -1183,11 +1183,11 @@ export default function TestEditorPage() {
                     </Button>
                   )}
                   {recording ? (
-                    <Button icon={<StopOutlined />} onClick={handleStopRecording} danger disabled={isReadOnly}>
+                    <Button icon={<StopOutlined aria-hidden="true" />} onClick={handleStopRecording} danger disabled={isReadOnly}>
                       {t('editor.stopRecording')}
                     </Button>
                   ) : (
-                    <Button icon={<VideoCameraOutlined />} onClick={handleStartRecording} disabled={isReadOnly}>
+                    <Button icon={<VideoCameraOutlined aria-hidden="true" />} onClick={handleStartRecording} loading={recordLoading} disabled={isReadOnly}>
                       {t('editor.startRecording')}
                     </Button>
                   )}
@@ -1395,8 +1395,9 @@ export default function TestEditorPage() {
                     </Text>
                     <iframe
                       src={`${noVncBaseUrl}/vnc.html?autoconnect=true&resize=scale&view_only=false&path=${encodeURIComponent(noVncWebsocketPath)}`}
-                      style={{ width: '100%', height: 500, border: '1px solid #d9d9d9', borderRadius: 8 }}
+                      className="wt-editor-recording-preview"
                       title={t('editor.liveBrowser')}
+                      allowFullScreen
                     />
                   </div>
                 )}

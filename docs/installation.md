@@ -41,6 +41,17 @@ The backend runs Prisma migrations and seed initialization as part of startup. D
 
 Run PostgreSQL 16 and Redis 7 locally, configure root `.env` with `DATABASE_URL`, `REDIS_HOST`, and `REDIS_PORT`, then run `npm ci`, `npm run prisma:generate -w backend`, `npm run dev`. The backend and Vite frontend default to ports 3000 and 5173. Local development does not run the production secret validator.
 
+### Host development with Docker recording
+
+On Docker Desktop, use the host development overlay to keep Vite and Fastify on the host and run the recorder, noVNC, PostgreSQL, Redis, and Nginx in Docker. In the root `.env`, set `WRIGHTTEST_RECORDING_CONTAINER=wrighttest-dev-recorder`, `FRONTEND_HOST_PORT=127.0.0.1:25173`, and `VITE_ENABLE_NOVNC=true`. Set the host API and Vite ports in `BACKEND_PORT` and `FRONTEND_PORT`. Point `DATABASE_URL` and `REDIS_HOST` at the loopback-published database and queue ports.
+
+```sh
+docker compose -f docker-compose-dev.yml -f docker-compose.host-dev.yml up -d --build
+npm run dev
+```
+
+Open the Nginx entry point on port 25173 for live reload, API calls, and embedded recording. The recorder container launches Playwright on the noVNC desktop. Keep the entry point behind an access-controlled gateway when using it remotely.
+
 ## Updates and backup
 
 Back up PostgreSQL and the Compose volumes for screenshots, traces and authentication state before upgrades. Pull the intended source/image version, review its release notes, apply migrations, then start services and verify health before routing user traffic. Restore into an isolated environment first when validating backups. No automatic rollback of schema migrations is promised.

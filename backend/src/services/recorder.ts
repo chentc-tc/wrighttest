@@ -1,7 +1,11 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import '../setup-playwright-env';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { v4 as uuidv4 } from 'uuid';
 import { chromium, devices, firefox, webkit } from 'playwright';
 import { resolveBrowserUrl } from '../utils/runtime-url';
@@ -13,6 +17,7 @@ import type { AuthStorageState } from './auth-state-storage';
 interface RecordingSession {
   id: string;
   process: ChildProcess;
+  inDocker: boolean;
   outputFile: string;
   storageFile?: string;
   startUrl: string;
@@ -22,7 +27,10 @@ interface RecordingSession {
 }
 
 const sessions = new Map<string, RecordingSession>();
-const TMP_DIR = '/tmp/wrighttest-codegen';
+const TMP_DIR = path.join(os.tmpdir(), 'wrighttest-codegen');
+const PLAYWRIGHT_CLI = require.resolve('@playwright/test/cli');
+const execFileAsync = promisify(execFile);
+let startingRecording = false;
 const BACKEND_DIR = fs.existsSync(path.resolve(process.cwd(), 'src', 'index.ts'))
   ? process.cwd()
   : path.resolve(process.cwd(), 'backend');
@@ -195,19 +203,47 @@ export function parseCodegenOutput(code: string): Step[] {
   return steps;
 }
 
-async function waitForProcessExit(process: ChildProcess, timeoutMs = 5000): Promise<boolean> {
-  if (process.exitCode !== null || process.signalCode !== null) return true;
+function hasProcessExited(proc: ChildProcess): boolean {
+  return proc.exitCode !== null || proc.signalCode !== null;
+}
 
-  return await new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => {
-      process.kill('SIGKILL');
-      resolve(true);
-    }, timeoutMs);
+async function waitForProcessExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (hasProcessExited(proc)) return true;
 
-    process.once('exit', () => {
+  return new Promise<boolean>((resolve) => {
+    const onExit = () => {
       clearTimeout(timer);
       resolve(true);
-    });
+    };
+    const timer = setTimeout(() => {
+      proc.off('exit', onExit);
+      resolve(false);
+    }, timeoutMs);
+    proc.once('exit', onExit);
+  });
+}
+
+function waitForRecordingReady(proc: ChildProcess, outputFile: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = (error?: Error) => {
+      clearInterval(poll);
+      clearTimeout(timeout);
+      proc.off('error', onError);
+      proc.off('exit', onExit);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onError = (error: Error) => finish(error);
+    const onExit = () => finish(new Error('The Playwright browser exited before recording was ready. Check the backend log for details.'));
+    // Codegen writes this file after the browser and recorder have initialized.
+    const poll = setInterval(() => {
+      if (fs.existsSync(outputFile)) finish();
+    }, 100);
+    const timeout = setTimeout(() => {
+      finish(new Error('Timed out waiting for the Playwright browser to start recording.'));
+    }, 15_000);
+    proc.once('error', onError);
+    proc.once('exit', onExit);
   });
 }
 
@@ -218,7 +254,23 @@ function logProcessOutput(id: string, streamName: 'stdout' | 'stderr', chunk: Bu
 }
 
 async function terminateProcessGroup(proc: ChildProcess): Promise<void> {
-  if (!proc.pid) return;
+  if (!proc.pid || hasProcessExited(proc)) return;
+
+  if (process.platform === 'win32') {
+    // Give Codegen time to flush the last action before terminating the browser process tree.
+    await delay(250);
+    if (hasProcessExited(proc)) return;
+    try {
+      await execFileAsync('taskkill.exe', ['/pid', String(proc.pid), '/t', '/f'], {
+        windowsHide: true,
+        timeout: 3000
+      });
+    } catch {
+      if (!hasProcessExited(proc)) proc.kill();
+    }
+    await waitForProcessExit(proc, 1500);
+    return;
+  }
 
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGKILL'];
 
@@ -237,33 +289,54 @@ async function terminateProcessGroup(proc: ChildProcess): Promise<void> {
   }
 }
 
+async function stopRecordingProcess(proc: ChildProcess, inDocker: boolean): Promise<void> {
+  if (!inDocker) return terminateProcessGroup(proc);
+  if (hasProcessExited(proc)) return;
+
+  // The launcher in the recorder container closes Codegen when Docker's stdin ends.
+  proc.stdin?.end();
+  if (!(await waitForProcessExit(proc, 6000))) {
+    proc.kill();
+    await waitForProcessExit(proc, 1500);
+  }
+}
+
 async function stopActiveSessions() {
   const activeSessions = Array.from(sessions.values());
   await Promise.all(activeSessions.map(async (session) => {
-    await terminateProcessGroup(session.process);
+    sessions.delete(session.id);
+    await stopRecordingProcess(session.process, session.inDocker);
     await Promise.all([
       fsPromises.rm(session.outputFile, { force: true }),
       session.storageFile ? fsPromises.rm(session.storageFile, { force: true }) : Promise.resolve()
     ]);
   }));
-  sessions.clear();
 }
 
 async function assertRecordingBrowserAvailable(device?: string) {
-  if (!device || !(device in devices)) return;
+  const browserType = device && device in devices ? devices[device].defaultBrowserType : 'chromium';
 
-  const browserType = devices[device as keyof typeof devices].defaultBrowserType;
-  if (!browserType || browserType === 'chromium') return;
-
-  const browserPath = getBrowserExecutablePath(browserType as 'chromium' | 'firefox' | 'webkit');
   try {
-    await fsPromises.access(browserPath);
+    await fsPromises.access(getBrowserExecutablePath(browserType));
   } catch {
-    throw new Error(
-      `Recording with "${device}" requires Playwright ${browserType}, but it is not installed on this machine. ` +
-        `Run "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install ${browserType}" or choose a Chromium-based desktop preset.`
-    );
+    const installHelp = browserType === 'firefox'
+      ? 'Install Playwright Firefox or choose a Chromium-based desktop preset.'
+      : 'Run "npm run setup" from the WrightTest directory.';
+    throw new Error(`Playwright ${browserType} is required for recording. ${installHelp}`);
   }
+}
+
+function resolveDockerRecordingUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
+      parsed.hostname = 'host.docker.internal';
+      return parsed.toString();
+    }
+  } catch {
+    // Let Codegen handle URLs supplied without a scheme.
+  }
+  return url;
 }
 
 export async function startRecording(
@@ -273,86 +346,89 @@ export async function startRecording(
   userId?: string,
   storageState?: AuthStorageState
 ): Promise<string> {
-  await fsPromises.mkdir(TMP_DIR, { recursive: true, mode: 0o700 });
-  await fsPromises.chmod(TMP_DIR, 0o700);
+  if (startingRecording) throw new Error('A recording is already starting.');
+  startingRecording = true;
 
   const id = uuidv4();
-  const outputFile = path.join(TMP_DIR, `${id}.ts`);
-  const storageFile = storageState ? path.join(TMP_DIR, `${id}.storage.json`) : undefined;
-  const resolvedUrl = resolveBrowserUrl(startUrl);
-  const env = { ...process.env };
-  await stopActiveSessions();
-  await assertRecordingBrowserAvailable(device);
+  const recorderContainer = process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim();
+  const inDocker = Boolean(recorderContainer);
+  const recordingDir = inDocker ? path.join(BACKEND_DIR, 'recordings') : TMP_DIR;
+  const outputFile = path.join(recordingDir, `${id}.ts`);
+  const storageFile = storageState ? path.join(recordingDir, `${id}.storage.json`) : undefined;
+  let proc: ChildProcess | undefined;
 
-  const isDesktopPreset = device ? DESKTOP_DEVICE_PRESETS.has(device) : false;
-  const deviceArgs = device && !isDesktopPreset ? ['--device', device] : [];
-  const deviceOptions = resolveDeviceConfig(device);
-  const viewport = deviceOptions.viewport;
-  const viewportArgs = viewport ? ['--viewport-size', `${viewport.width},${viewport.height}`] : [];
-  const storageArgs = storageFile ? ['--load-storage', storageFile] : [];
-
-  if (storageFile) {
-    await fsPromises.writeFile(storageFile, JSON.stringify(storageState), {
-      encoding: 'utf8',
-      mode: 0o600,
-      flag: 'wx'
-    });
-  }
-
-  const codegenArgs = [
-    'playwright',
-    'codegen',
-    '--browser',
-    'chromium',
-    ...deviceArgs,
-    ...viewportArgs,
-    ...storageArgs,
-    '--output',
-    outputFile,
-    resolvedUrl
-  ];
-
-  let proc: ChildProcess;
   try {
-    proc = spawn('npx', codegenArgs, {
+    await fsPromises.mkdir(recordingDir, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') await fsPromises.chmod(recordingDir, 0o700);
+    if (!inDocker) await assertRecordingBrowserAvailable(device);
+    await stopActiveSessions();
+
+    const resolvedUrl = resolveBrowserUrl(startUrl);
+    const browserUrl = inDocker ? resolveDockerRecordingUrl(resolvedUrl) : resolvedUrl;
+    const browserOutputFile = inDocker ? `/recordings/${id}.ts` : outputFile;
+    const deviceArgs = device && !DESKTOP_DEVICE_PRESETS.has(device) ? ['--device', device] : [];
+    const { viewport } = resolveDeviceConfig(device);
+    const viewportArgs = viewport ? ['--viewport-size', `${viewport.width},${viewport.height}`] : [];
+    const storageArgs = storageFile
+      ? ['--load-storage', inDocker ? `/recordings/${id}.storage.json` : storageFile]
+      : [];
+    if (storageFile) {
+      await fsPromises.writeFile(storageFile, JSON.stringify(storageState), {
+        encoding: 'utf8',
+        mode: 0o600,
+        flag: 'wx'
+      });
+    }
+
+    const codegenArgs = [
+      'codegen', '--browser', 'chromium',
+      ...deviceArgs, ...viewportArgs, ...storageArgs,
+      '--output', browserOutputFile, '--', browserUrl
+    ];
+    const args = recorderContainer
+      ? ['exec', '-i', '-w', '/app/backend', recorderContainer, 'node', 'scripts/run-docker-recording.cjs', ...codegenArgs]
+      : [PLAYWRIGHT_CLI, ...codegenArgs];
+    proc = spawn(inDocker ? 'docker' : process.execPath, args, {
       cwd: BACKEND_DIR,
-      env,
       stdio: 'pipe',
-      detached: true
+      detached: !inDocker,
+      windowsHide: true
     });
+    proc.stdout?.on('data', (chunk) => logProcessOutput(id, 'stdout', chunk));
+    proc.stderr?.on('data', (chunk) => logProcessOutput(id, 'stderr', chunk));
+    proc.on('error', (error) => console.error(`[Codegen ${id}]`, error));
+    proc.stdin?.on('error', (error) => console.error(`[Codegen ${id} stdin]`, error));
+    await waitForRecordingReady(proc, outputFile);
+
+    const session: RecordingSession = {
+      id,
+      process: proc,
+      inDocker,
+      outputFile,
+      storageFile,
+      startUrl: resolvedUrl,
+      projectId: projectId ?? '',
+      userId: userId ?? '',
+      status: 'active'
+    };
+    proc.once('exit', () => {
+      session.status = 'stopped';
+      if (storageFile) {
+        void fsPromises.rm(storageFile, { force: true }).catch((error) => console.warn(`[Codegen ${id}]`, error));
+      }
+    });
+    sessions.set(id, session);
+    return id;
   } catch (error) {
-    if (storageFile) await fsPromises.rm(storageFile, { force: true });
+    if (proc) await stopRecordingProcess(proc, inDocker);
+    await Promise.all([
+      fsPromises.rm(outputFile, { force: true }),
+      storageFile ? fsPromises.rm(storageFile, { force: true }) : Promise.resolve()
+    ]);
     throw error;
+  } finally {
+    startingRecording = false;
   }
-
-  console.log(
-    `[Codegen ${id}] start url=${resolvedUrl} device=${device ?? 'desktop'} browser=chromium auth=${storageFile ? 'loaded' : 'none'} args=${JSON.stringify(codegenArgs)}`
-  );
-
-  proc.stdout?.on('data', (chunk) => logProcessOutput(id, 'stdout', chunk));
-  proc.stderr?.on('data', (chunk) => logProcessOutput(id, 'stderr', chunk));
-
-  proc.once('error', (error) => {
-    console.error(`[Codegen ${id}] Failed to start:`, error);
-    if (storageFile) void fsPromises.rm(storageFile, { force: true });
-  });
-
-  proc.once('exit', () => {
-    if (storageFile) void fsPromises.rm(storageFile, { force: true });
-  });
-
-  sessions.set(id, {
-    id,
-    process: proc,
-    outputFile,
-    storageFile,
-    startUrl: resolvedUrl,
-    projectId: projectId ?? '',
-    userId: userId ?? '',
-    status: 'active'
-  });
-
-  return id;
 }
 
 export async function stopRecording(id: string): Promise<Step[]> {
@@ -361,8 +437,8 @@ export async function stopRecording(id: string): Promise<Step[]> {
     throw new Error(`Session ${id} not found`);
   }
 
-  session.status = 'stopped';
-  await terminateProcessGroup(session.process);
+  sessions.delete(id);
+  await stopRecordingProcess(session.process, session.inDocker);
 
   let steps: Step[] = [];
   try {
@@ -375,7 +451,6 @@ export async function stopRecording(id: string): Promise<Step[]> {
       fsPromises.rm(session.outputFile, { force: true }),
       session.storageFile ? fsPromises.rm(session.storageFile, { force: true }) : Promise.resolve()
     ]);
-    sessions.delete(id);
   }
 
   return steps;

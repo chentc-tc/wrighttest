@@ -1,0 +1,42 @@
+# Use after docker-compose-dev.yml with npm run dev on the host.
+services:
+  backend:
+    profiles: [docker-backend]
+
+  novnc:
+    ports: !reset []
+
+  recorder:
+    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-backend:${WRIGHTTEST_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ${WRIGHTTEST_RECORDING_CONTAINER:-wrighttest-dev-recorder}
+    init: true
+    command: ["sleep", "infinity"]
+    environment:
+      DISPLAY: ":99"
+    volumes:
+      - x11_socket:/tmp/.X11-unix
+      - ./backend/recordings:/recordings
+      - ./backend/scripts/run-docker-recording.cjs:/app/backend/scripts/run-docker-recording.cjs:ro
+    depends_on:
+      novnc:
+        condition: service_healthy
+    shm_size: '1gb'
+
+  frontend:
+    depends_on: !override
+      recorder:
+        condition: service_started
+    ports: !override
+      - "${FRONTEND_HOST_PORT:?Set FRONTEND_HOST_PORT to the gateway binding in .env}:80"
+    environment:
+      VITE_BACKEND_URL: /api
+      VITE_NOVNC_URL: /vnc
+      VITE_ENABLE_NOVNC: ${VITE_ENABLE_NOVNC:-true}
+      WRIGHTTEST_DEV_FRONTEND_PORT: ${FRONTEND_PORT:?Set FRONTEND_PORT in .env}
+      WRIGHTTEST_DEV_BACKEND_PORT: ${BACKEND_PORT:?Set BACKEND_PORT in .env}
+      WRIGHTTEST_DEV_NOVNC_PORT: ${NOVNC_PORT:-6080}
+    volumes:
+      - ./frontend/nginx-host-dev.conf:/etc/nginx/templates/default.conf.template:ro

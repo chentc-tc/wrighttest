@@ -78,6 +78,7 @@ import {
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import ProjectRunHistory from '../components/ProjectRunHistory';
+import RunListItem, { RunErrorSummary } from '../components/RunListItem';
 import RunResultButton from '../components/RunResultButton';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState, ErrorState, PageHeader, StatCard } from '../design-system';
@@ -807,8 +808,8 @@ export default function ProjectPage() {
     return latestChecks.filter((check) => check.lastRunAt).slice(0, 5);
   }, [latestChecks]);
 
-  const attentionChecks = useMemo(() => {
-    return latestChecks.filter((check) => check.lastRunStatus === 'FAILED' || (check.lastRunAt && check.steps.length > 0 && check.runCount > 1));
+  const failedChecks = useMemo(() => {
+    return latestChecks.filter((check) => check.lastRunStatus === 'FAILED');
   }, [latestChecks]);
 
   const projectSetupItems = useMemo(
@@ -2098,52 +2099,33 @@ export default function ProjectPage() {
                           : <Tag color="green">{t('project.allClear')}</Tag>
                     }
                   >
-                    {attentionChecks.filter((check) => check.lastRunStatus === 'FAILED').length > 0 ? (
-                      <Table<ProjectCheck>
-                        dataSource={attentionChecks.filter((check) => check.lastRunStatus === 'FAILED')}
-                        rowKey="id"
-                        pagination={false}
-                        columns={[
-                          {
-                            title: t('project.check'),
-                            dataIndex: 'name',
-                            render: (value: string, row: ProjectCheck) => (
-                              <Button type="link" style={{ padding: 0, textAlign: 'left', fontWeight: 600 }} onClick={() => openCheck(row.id)}>
-                                {value}
+                    {failedChecks.length > 0 ? (
+                      <ul className="wt-check-run-list">
+                        {failedChecks.map((check) => (
+                          <RunListItem
+                            key={check.id}
+                            name={check.name}
+                            status={<RunStatusBadge status="FAILED" />}
+                            onOpenCheck={() => openCheck(check.id)}
+                          >
+                            <Space wrap size={[8, 0]}>
+                              <Text type="secondary">{t('project.lastFailure')}</Text>
+                              {check.lastRunAt ? (
+                                <time dateTime={check.lastRunAt}>{formatCompactDateTime(check.lastRunAt, locale)}</time>
+                              ) : (
+                                <Text type="secondary">—</Text>
+                              )}
+                            </Space>
+                            <RunErrorSummary error={check.latestRun?.error} fallback={t('project.noErrorSummary')} />
+                            <Space wrap>
+                              {check.latestRun && <RunResultButton runId={check.latestRun.id} />}
+                              <Button size="small" onClick={() => void handleRunCheck(check.id)}>
+                                {t('project.rerun')}
                               </Button>
-                            )
-                          },
-                          {
-                            title: t('project.status'),
-                            render: (_: unknown, row: ProjectCheck) =>
-                              row.lastRunStatus ? <RunStatusBadge status={row.lastRunStatus} /> : <Tag>{t('project.neverRun')}</Tag>
-                          },
-                          {
-                            title: t('project.lastFailure'),
-                            render: (_: unknown, row: ProjectCheck) =>
-                              row.lastRunAt ? <Text>{formatCompactDateTime(row.lastRunAt, locale)}</Text> : <Text type="secondary">—</Text>
-                          },
-                          {
-                            title: t('project.errorSummary'),
-                            render: (_: unknown, row: ProjectCheck) => (
-                              <Text type="secondary" ellipsis={{ tooltip: row.latestRun?.error ?? t('project.noErrorSummary') }} style={{ maxWidth: 220, display: 'inline-block' }}>
-                                {row.latestRun?.error ?? t('project.noErrorSummary')}
-                              </Text>
-                            )
-                          },
-                          {
-                            title: t('project.actions'),
-                            render: (_: unknown, row: ProjectCheck) => (
-                              <Space>
-                                {row.latestRun && <RunResultButton runId={row.latestRun.id} />}
-                                <Button size="small" onClick={() => void handleRunCheck(row.id)}>
-                                  {t('project.rerun')}
-                                </Button>
-                              </Space>
-                            )
-                          }
-                        ]}
-                      />
+                            </Space>
+                          </RunListItem>
+                        ))}
+                      </ul>
                     ) : !hasRunHistory ? (
                       <Space direction="vertical" size={8} style={{ width: '100%' }}>
                         <Title level={5} style={{ margin: 0 }}>{t('project.noRunsYet')}</Title>

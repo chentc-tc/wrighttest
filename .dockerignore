@@ -6,6 +6,7 @@ backend/dist
 frontend/.vite
 backend/screenshots
 backend/traces
+backend/recordings
 .env
 .env.*
 !.env.example
