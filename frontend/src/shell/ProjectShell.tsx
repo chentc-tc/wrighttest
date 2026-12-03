@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button } from 'antd';
 import axios from 'axios';
 import { Outlet, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -8,92 +9,136 @@ import type { ProjectWorkspace } from '../types';
 import { useAppShell } from './ShellContext';
 import type { ProjectShellOutletContext } from './ProjectShellContext';
 
-function errorMessage(error: unknown, t: (key: string) => string) {
-  if (axios.isAxiosError(error)) {
-    if (error.response?.status === 403) return t('projectShell.noAccess');
-    if (error.response?.status === 404) return t('projectShell.notFound');
-  }
-  return t('projectShell.loadFailed');
+type ProjectLoadIssue = {
+  kind: 'noAccess' | 'notFound' | 'loadFailed' | 'rateLimited';
+  retry?: { at: number; automatic: boolean };
+};
+
+function retryDelayMs(value: unknown) {
+  const header = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  return Number.isFinite(delay) ? Math.max(0, delay) : 5000;
+}
+
+function withoutChecks(project: ProjectWorkspace, removed: ReadonlySet<string>): ProjectWorkspace {
+  if (!removed.size) return project;
+  const tests = project.tests.filter((test) => !removed.has(test.id));
+  if (tests.length === project.tests.length) return project;
+  return { ...project, tests, summary: { ...project.summary, checksCount: tests.length } };
 }
 
 export default function ProjectShell() {
-  const { t } = useTranslation();
   const { projectId } = useParams<{ projectId: string }>();
+  return projectId ? <ProjectWorkspaceShell key={projectId} projectId={projectId} /> : null;
+}
+
+function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
   const { setProject: setShellProject } = useAppShell();
   const [project, setProject] = useState<ProjectWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const projectLoadRef = useRef<{ projectId: string; promise: Promise<void> } | null>(null);
+  const [issue, setIssue] = useState<ProjectLoadIssue | null>(null);
+  const projectLoadRef = useRef<{ promise: Promise<void>; removedChecks: Set<string> } | null>(null);
+  const retryAtRef = useRef(0);
 
-  const loadProject = useCallback(() => {
-    if (!projectId) return Promise.resolve();
-    if (projectLoadRef.current?.projectId === projectId) return projectLoadRef.current.promise;
+  const loadProject = useCallback((retryAutomatically = true) => {
+    if (projectLoadRef.current) return projectLoadRef.current.promise;
+    if (retryAtRef.current > Date.now()) return Promise.resolve();
 
-    const promise = (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const nextProject = await getProject(projectId);
-        setProject(nextProject);
-        setShellProject({ id: nextProject.id, name: nextProject.name, role: nextProject.currentUserRole });
-      } catch (loadError) {
-        setProject(null);
-        setError(errorMessage(loadError, t));
-        setShellProject(null);
-      } finally {
+    setLoading(true);
+    setIssue(null);
+    const removedChecks = new Set<string>();
+    const promise = getProject(projectId)
+      .then((nextProject) => setProject(withoutChecks(nextProject, removedChecks)))
+      .catch((error: unknown) => {
+        const response = axios.isAxiosError(error) ? error.response : undefined;
+        const status = response?.status;
+        if (status === 429) {
+          const at = Date.now() + retryDelayMs(response?.headers['retry-after']);
+          retryAtRef.current = at;
+          setIssue({ kind: 'rateLimited', retry: { at, automatic: retryAutomatically } });
+          return;
+        }
+
+        const denied = status === 401 || status === 403;
+        if (denied || status === 404) setProject(null);
+        setIssue({ kind: denied ? 'noAccess' : status === 404 ? 'notFound' : 'loadFailed' });
+      })
+      .finally(() => {
+        projectLoadRef.current = null;
         setLoading(false);
-      }
-    })();
+      });
 
-    projectLoadRef.current = { projectId, promise };
-    void promise.then(
-      () => { if (projectLoadRef.current?.promise === promise) projectLoadRef.current = null; },
-      () => { if (projectLoadRef.current?.promise === promise) projectLoadRef.current = null; }
-    );
+    projectLoadRef.current = { promise, removedChecks };
     return promise;
-  }, [projectId, setShellProject, t]);
+  }, [projectId]);
 
   useEffect(() => {
     void loadProject();
+  }, [loadProject]);
+
+  const retry = issue?.retry;
+  useEffect(() => {
+    if (!retry) return;
+    const timer = window.setTimeout(() => {
+      if (retryAtRef.current !== retry.at) return;
+      retryAtRef.current = 0;
+      if (retry.automatic) void loadProject(false);
+      else setIssue({ kind: 'rateLimited' });
+    }, Math.max(0, retry.at - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [retry, loadProject]);
+
+  const projectName = project?.name;
+  const projectRole = project?.currentUserRole;
+  useEffect(() => {
+    if (projectName === undefined) return;
+    setShellProject({ id: projectId, name: projectName, role: projectRole });
     return () => {
       setShellProject((current) => (current?.id === projectId ? null : current));
     };
-  }, [loadProject, projectId, setShellProject]);
+  }, [projectId, projectName, projectRole, setShellProject]);
 
-  if (loading) return <LoadingState label={t('common.loadingProjectWorkspace')} rows={5} />;
+  const onRetry = retry ? undefined : () => void loadProject();
+  const description = retry?.automatic
+    ? t('projectShell.rateLimitedRetry', { seconds: Math.max(0, Math.ceil((retry.at - Date.now()) / 1000)) })
+    : issue && t(`projectShell.${issue.kind}`);
 
-  if (error || !project) {
+  if (!project) {
+    if (loading) return <LoadingState label={t('common.loadingProjectWorkspace')} rows={5} />;
     return (
       <ErrorState
         title={t('common.projectUnavailable')}
-        description={error}
+        description={description}
         retryLabel={t('common.tryAgain')}
-        onRetry={() => void loadProject()}
+        onRetry={onRetry}
       />
     );
   }
 
   const outletContext: ProjectShellOutletContext = {
-  project,
-  reloadProject: loadProject,
-  removeCheck: (testId) => {
-    setProject((current) => {
-      if (!current || current.id !== projectId) return current;
+    project,
+    reloadProject: loadProject,
+    removeCheck: (testId) => {
+      projectLoadRef.current?.removedChecks.add(testId);
+      setProject((current) => current ? withoutChecks(current, new Set([testId])) : current);
+    },
+  };
 
-      const tests = current.tests.filter((test) => test.id !== testId);
-      if (tests.length === current.tests.length) return current;
-
-      return {
-        ...current,
-        tests,
-        summary: {
-          ...current.summary,
-          checksCount: tests.length,
-        },
-      };
-    });
-  },
-};
-
-  return <Outlet context={outletContext} />;
+  return (
+    <>
+      {issue && (
+        <Alert
+          type="warning"
+          showIcon
+          message={description}
+          action={onRetry && <Button size="small" onClick={onRetry}>{t('common.tryAgain')}</Button>}
+          style={{ margin: '16px 16px 0' }}
+        />
+      )}
+      <Suspense fallback={<LoadingState label={t('common.loadingProjectWorkspace')} rows={5} />}>
+        <Outlet key={project.currentUserRole} context={outletContext} />
+      </Suspense>
+    </>
+  );
 }

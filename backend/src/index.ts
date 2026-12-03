@@ -94,7 +94,8 @@ async function start() {
 
   await fastify.register(cors, {
     origin: frontendOrigins,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    exposedHeaders: ['Retry-After']
   });
 
   await fastify.register(fastifyHelmet, {
@@ -102,11 +103,7 @@ async function start() {
     frameguard: false
   });
 
-  const configuredRateLimitMax = Number(process.env.RATE_LIMIT_MAX);
-  await fastify.register(rateLimit, {
-    max: Number.isSafeInteger(configuredRateLimitMax) && configuredRateLimitMax > 0 ? configuredRateLimitMax : 100,
-    timeWindow: '1 minute'
-  });
+  await fastify.register(rateLimit, { global: false });
 
   await fastify.register(fastifyJwt, {
     secret: process.env.JWT_SECRET ?? 'development-only-jwt-secret-change-me'

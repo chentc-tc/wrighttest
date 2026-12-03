@@ -30,7 +30,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     video: 'off'
   },
-  // globalSetup verifies the API; /health is subject to the global rate limit and can trigger duplicate backend starts.
+  // globalSetup verifies the API before the browser tests run.
   webServer: [
     {
       command: `npm run dev -w frontend -- --host 127.0.0.1 --port ${process.env.E2E_FRONTEND_PORT ?? process.env.FRONTEND_PORT ?? '5173'} --strictPort`,

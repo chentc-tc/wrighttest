@@ -88,6 +88,85 @@ test('dashboard errors are retryable without waiting for the project list', asyn
   await expect(page.getByText(locale.messages['dashboard.totalRuns'], { exact: true })).toBeVisible();
 });
 
+test('project loads once and keeps the workspace visible while recovering from rate limits', async ({ page }) => {
+  await mockPlatform(page);
+  const apiOrigin = new URL(apiBaseUrl).origin;
+  const projectName = 'Recovery project';
+  const project = {
+    id: 'project-recovery-fixture', name: projectName, createdAt: '2026-01-01T00:00:00Z',
+    currentUserRole: 'OWNER', tests: [], summary: {}
+  };
+  const projectPath = `/projects/${project.id}`;
+  let applyLocale = () => {};
+  const localeReady = new Promise<void>((resolve) => { applyLocale = resolve; });
+  const attempts: number[] = [];
+  let throttleNextLoad = true;
+
+  await page.route((url) => url.origin === apiOrigin && url.pathname === '/localization/public', async (route) => {
+    await localeReady;
+    await route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': '*' },
+      json: { activeLocale: 'en', messages: { 'project.overview': 'Localized project overview' } }
+    });
+  });
+  await page.route((url) => url.origin === apiOrigin && url.pathname === projectPath, async (route) => {
+    const method = route.request().method();
+    const headers = { 'access-control-allow-origin': '*' };
+    if (method === 'OPTIONS') {
+      return route.fulfill({
+        status: 204,
+        headers: { ...headers, 'access-control-allow-methods': 'GET, PATCH', 'access-control-allow-headers': 'authorization,content-type' }
+      });
+    }
+    if (method === 'PATCH') {
+      project.name = (route.request().postDataJSON() as { name: string }).name;
+      throttleNextLoad = true;
+      return route.fulfill({ status: 200, headers, json: project });
+    }
+    if (method !== 'GET') return route.fallback();
+    attempts.push(Date.now());
+    if (throttleNextLoad) {
+      throttleNextLoad = false;
+      return route.fulfill({
+        status: 429,
+        headers: { ...headers, 'access-control-expose-headers': 'Retry-After', 'retry-after': '2' },
+        json: { error: 'Rate limit exceeded' }
+      });
+    }
+    await route.fulfill({ status: 200, headers, json: project });
+  });
+
+  try {
+    await page.goto(`${projectPath}/overview`);
+    const rateLimitNotice = page.getByText('Too many requests. Retrying in 2 s.', { exact: true });
+    await expect(rateLimitNotice).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: projectName })).toBeVisible();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(2000);
+
+    applyLocale();
+    await expect(page.getByRole('heading', { name: 'Localized project overview' })).toBeVisible();
+    expect(attempts).toHaveLength(2);
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    const nameInput = page.getByPlaceholder('Project name', { exact: true });
+    const renamedProject = 'Renamed recovery project';
+    await expect(nameInput).toHaveValue(projectName);
+    await nameInput.fill(renamedProject);
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect(rateLimitNotice).toBeVisible();
+    await expect(nameInput).toHaveValue(renamedProject);
+    await expect(page.getByRole('link', { name: projectName })).toBeVisible();
+    await expect(page.getByRole('link', { name: renamedProject })).toBeVisible();
+    expect(attempts).toHaveLength(4);
+    expect(attempts[3] - attempts[2]).toBeGreaterThanOrEqual(2000);
+  } finally {
+    applyLocale();
+  }
+});
+
 test('invalid credentials only log out when the session itself is rejected', async ({ page }) => {
   const status = await mockPlatform(page);
   await page.goto('/dashboard');

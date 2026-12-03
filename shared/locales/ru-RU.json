@@ -995,6 +995,8 @@
   "projectShell.noAccess": "У вас нет доступа к этому проекту.",
   "projectShell.notFound": "Проект не существует или был удалён.",
   "projectShell.loadFailed": "Не удалось загрузить проект. Проверьте подключение и повторите попытку.",
+  "projectShell.rateLimited": "Слишком много запросов. Повторите попытку после сброса лимита.",
+  "projectShell.rateLimitedRetry": "Слишком много запросов. Повторная попытка через {{seconds}} с.",
   "nav.currentProjectNamed": "Текущий проект: {{name}}",
   "project.setupChecksCreated": "Проверки созданы",
   "project.setupEnvironmentConfigured": "Окружение настроено",

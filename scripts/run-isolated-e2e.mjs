@@ -42,9 +42,6 @@ const jwtSecret = randomBytes(48).toString('base64url');
 const environment = {
   ...process.env,
   NODE_ENV: 'test',
-  // The full browser suite can exceed the app-wide limit even with one worker. Keep this
-  // exception scoped to the disposable backend; route-specific authentication limits stay intact.
-  RATE_LIMIT_MAX: '1000',
   WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK: '1',
   WRIGHTTEST_DATABASE_TEST_MODE: '1',
   DATABASE_URL: databaseUrl.toString(),

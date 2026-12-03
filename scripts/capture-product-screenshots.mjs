@@ -53,7 +53,6 @@ const environment = {
   ADMIN_EMAIL: adminEmail,
   ADMIN_PASSWORD: password,
   JWT_SECRET: randomBytes(48).toString('base64url'),
-  RATE_LIMIT_MAX: '5000',
   BACKEND_PORT: String(backendPort),
   FRONTEND_PORT: String(frontendPort),
   FRONTEND_URL: `http://127.0.0.1:${frontendPort}`,

@@ -939,6 +939,8 @@
   ,"projectShell.noAccess": "You do not have access to this project."
   ,"projectShell.notFound": "This project does not exist or was removed."
   ,"projectShell.loadFailed": "The project could not be loaded. Check the connection and try again."
+  ,"projectShell.rateLimited": "Too many requests. Try again when the rate limit resets."
+  ,"projectShell.rateLimitedRetry": "Too many requests. Retrying in {{seconds}} s."
   ,"nav.currentProjectNamed": "Current project: {{name}}"
   ,"project.setupChecksCreated": "Checks created"
   ,"project.setupEnvironmentConfigured": "Environment configured"

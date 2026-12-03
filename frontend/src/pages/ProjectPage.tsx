@@ -57,7 +57,6 @@ import {
   deleteProjectAuthProfile,
   getChannels,
   getEnvironments,
-  getProject,
   getProjectMembers,
   getProjectAuthProfiles,
   getSchedules,
@@ -94,7 +93,6 @@ import type {
   ProjectMember,
   ProjectAuthProfile,
   ProjectCheck,
-  ProjectWorkspace,
   ProjectRole,
   RunStatus,
   Schedule,
@@ -542,7 +540,8 @@ export default function ProjectPage() {
   const projectChecks = shellProject.tests;
   const [confirmModal, confirmModalContextHolder] = Modal.useModal();
 
-  const [project, setProject] = useState<ProjectWorkspace | null>(null);
+  const [projectDataLoaded, setProjectDataLoaded] = useState(false);
+  const project = projectDataLoaded ? shellProject : null;
   const [suites, setSuites] = useState<Suite[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -557,7 +556,7 @@ export default function ProjectPage() {
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<string | undefined>(undefined);
   const [checkRunLoading, setCheckRunLoading] = useState(false);
   const [runningSuite, setRunningSuite] = useState(false);
-  const [projectName, setProjectName] = useState('');
+  const [projectName, setProjectName] = useState(shellProject.name);
   const [savingProject, setSavingProject] = useState(false);
   const [environmentModalOpen, setEnvironmentModalOpen] = useState(false);
   const [environmentMode, setEnvironmentMode] = useState<EntityMode>('create');
@@ -627,7 +626,7 @@ export default function ProjectPage() {
   const summary = project?.summary;
   const hasRunHistory = Boolean(summary?.lastRunAt || summary?.totalRuns30d);
   const hasChecks = projectChecks.length > 0;
-  const currentUserRole = project?.currentUserRole ?? null;
+  const currentUserRole = project?.currentUserRole;
   const isViewer = currentUserRole === 'VIEWER';
   const isEditor = currentUserRole === 'EDITOR';
   const isOwner = currentUserRole === 'OWNER';
@@ -648,23 +647,21 @@ export default function ProjectPage() {
     const promise = (async () => {
       setLoading(true);
       try {
-        const projectData = shellProject.id === projectId ? shellProject : await getProject(projectId);
         const [suiteDataResult, environmentDataResult, scheduleDataResult, channelDataResult, memberDataResult, authProfilesResult] = await Promise.allSettled([
           getSuites(projectId),
           getEnvironments(projectId),
           getSchedules(projectId),
           getChannels(projectId),
-          projectData.currentUserRole === 'OWNER' ? getProjectMembers(projectId) : Promise.resolve([]),
+          shellProject.currentUserRole === 'OWNER' ? getProjectMembers(projectId) : Promise.resolve([]),
           getProjectAuthProfiles(projectId)
         ]);
-        setProject(projectData);
-        setProjectName(projectData.name);
         setSuites(settledValue(suiteDataResult, []));
         setEnvironments(settledValue(environmentDataResult, []));
         setSchedules(settledValue(scheduleDataResult, []));
         setChannels(settledValue(channelDataResult, []));
         setProjectMembers(settledValue(memberDataResult, []));
         setAuthProfiles(settledValue(authProfilesResult, []));
+        setProjectDataLoaded(true);
       } finally {
         setLoading(false);
       }
@@ -681,6 +678,10 @@ export default function ProjectPage() {
   useEffect(() => {
     void load();
   }, [projectId]);
+
+  useEffect(() => {
+    setProjectName(shellProject.name);
+  }, [shellProject.name]);
 
   useEffect(() => {
     settingsHydratedRef.current = false;
@@ -711,7 +712,6 @@ export default function ProjectPage() {
         : resolveInitialEnvironmentId(environments);
     const nextDescription = draft?.description ?? '';
 
-    setProjectName(project.name);
     setProjectDescription(nextDescription);
     setSavedProjectDescription(nextDescription.trim());
     setProjectDefaultEnvironmentId(nextDefaultEnvironmentId);
@@ -1973,7 +1973,7 @@ export default function ProjectPage() {
               description={projectHeaderDescription}
               breadcrumbs={[
                 { key: 'projects', label: t('nav.projects'), href: '/projects' },
-                { key: 'project', label: project?.name ?? shellProject.name, href: `/projects/${projectId}/checks` },
+                { key: 'project', label: shellProject.name, href: `/projects/${projectId}/checks` },
                 { key: 'section', label: sectionTitle }
               ]}
               actions={projectHeaderActions}
