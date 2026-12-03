@@ -87,6 +87,8 @@ Use this for fast iteration on macOS:
 
 ## Safe change workflow
 
+Before creating a WrightTest Check or adding a business interaction to one, use the target environment to pre-run the path and observe the result of each business action. Save the Check after this pre-run, then run the saved Check and record the evidence. For 法小正, follow the [Agent development standard](./法小正自动化测试平台Agent开发规范.md).
+
 When changing behavior:
 
 1. Read the relevant files

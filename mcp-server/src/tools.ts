@@ -255,6 +255,7 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
 
 export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   server.registerTool('list_database_connections', {
+    annotations: { readOnlyHint: true },
     description: `List safe database connection metadata in a project. Passwords and encrypted credentials are never returned. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
@@ -263,6 +264,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_database_connection', {
+    annotations: { readOnlyHint: true },
     description: `Get safe metadata for a database connection. Passwords and encrypted credentials are never returned. Requires ${READ_ROLES}.`,
     inputSchema: { connectionId: z.string().min(1) }
   }, async ({ connectionId }) => {
@@ -271,6 +273,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('list_projects', {
+    annotations: { readOnlyHint: true },
     description: `List projects the authenticated user can access (${READ_ROLES}).`,
     inputSchema: {}
   }, async () => {
@@ -281,6 +284,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_project', {
+    annotations: { readOnlyHint: true },
     description: `Get a project summary. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
@@ -305,6 +309,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('list_project_variables', {
+    annotations: { readOnlyHint: true },
     description: `List project variable metadata. Secret values are never returned. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
@@ -347,6 +352,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('list_checks', {
+    annotations: { readOnlyHint: true },
     description: `List checks in a project. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
@@ -357,6 +363,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_check', {
+    annotations: { readOnlyHint: true },
     description: `Get a check and its browser-flow steps. Requires ${READ_ROLES}.`,
     inputSchema: { checkId: z.string().min(1) }
   }, async ({ checkId }) => {
@@ -381,6 +388,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('list_suites', {
+    annotations: { readOnlyHint: true },
     description: `List suites in a project. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
@@ -446,6 +454,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_suite_run', {
+    annotations: { readOnlyHint: true },
     description: `Get suite run state, ordered child check runs, safe handoff metadata, and errors. Variable values, including secrets, are never returned. Requires ${READ_ROLES}.`,
     inputSchema: { suiteRunId: z.string().min(1) }
   }, async ({ suiteRunId }) => {
@@ -462,6 +471,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_run_status', {
+    annotations: { readOnlyHint: true },
     description: `Get execution status without waiting for the browser run to finish. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
@@ -473,6 +483,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_run_results', {
+    annotations: { readOnlyHint: true },
     description: `Get step results, trace state and artifact links. Use openUrl or downloadPageUrl in a signed-in browser for a fresh ticket. Direct file links expire in five minutes. Metadata masks secrets. Captured files may contain inputs and requests. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {

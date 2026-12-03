@@ -1,6 +1,28 @@
 # WrightTest MCP Server
 
-The local MCP server exposes WrightTest projects, checks, suites, runs, results, project variables, safe database-connection metadata, and safe browser exploration to a connected AI client. It uses the existing authenticated HTTP API; it does not connect directly to WrightTest's PostgreSQL database or implement check execution itself. The server supports **stdio only** and does not add a public MCP endpoint. The registry contains 32 tools: 23 core project/check/suite/run/variable/database-metadata tools and nine browser-session tools. AI-assisted generation uses bounded client workflows without embedding an LLM in WrightTest.
+WrightTest provides a local **stdio** server and an optional remote **Streamable HTTP** service at `/mcp`. Both expose the same 32 tools and delegate tool calls to the authenticated WrightTest API, where project roles and check execution are enforced.
+
+## Connect a team over HTTPS
+
+In the production root `.env`, set `WRIGHTTEST_MCP_PUBLIC_URL` to `https://<your-wrighttest-domain>/mcp` and set `WRIGHTTEST_MCP_PORT` to an available port. Use the WrightTest domain so run artifact links work through the same gateway. Add `docker-compose.mcp.yml` to the same Compose project as the running backend. For a source deployment with the production override, run:
+
+```sh
+docker compose -f docker-compose-dev.yml -f docker-compose.prod.yml -f docker-compose.mcp.yml up -d --build --no-deps mcp
+```
+
+For a Docker Hub deployment, use `docker-compose.hub.yml` as the base file. The MCP adapter still builds from this checkout. In a host deployment, build with `npm run build -w mcp-server`, set `WRIGHTTEST_URL` to the backend API base, and run `node --env-file=.env mcp-server/dist/http-index.js` from the root with Node.js 22 or newer.
+
+The service binds to loopback on the host. In your existing HTTPS gateway, forward `/mcp` to `http://127.0.0.1:<WRIGHTTEST_MCP_PORT>` without stripping the path or `Authorization` header. For a gateway running on the same Compose network, use `mcp:<WRIGHTTEST_MCP_PORT>` as the upstream. The service uses stateless POST requests with JSON responses. Browser-origin requests must come from the WrightTest origin or an HTTPS origin listed in `WRIGHTTEST_MCP_ALLOWED_ORIGINS`.
+
+Each colleague creates an API token in the **production** WrightTest account and configures their Agent to send `Authorization: Bearer <their-token>` to the shared URL. A project Viewer can list and inspect checks and results. Owners and Editors can also create and update checks and queue runs. For Codex, use a local environment variable for the token:
+
+```toml
+[mcp_servers.wrighttest]
+url = "https://wrighttest.example/mcp"
+bearer_token_env_var = "WRIGHTTEST_API_TOKEN"
+```
+
+After connecting, ask the Agent to call `list_projects` and `list_checks` for a read-only verification.
 
 ## Tool and API map
 
@@ -96,7 +118,7 @@ On macOS, Claude Desktop can use the same Keychain launcher. Add an entry to its
 }
 ```
 
-Other stdio-capable clients can launch the same built command with the two environment variables above. The shared tool registration is transport-independent, so a future Streamable HTTP adapter can reuse the same tools; no remote listener is included in the current implementation.
+Other stdio-capable clients can launch the same built command with the two environment variables above.
 
 ## Example Codex request
 

@@ -13,7 +13,8 @@ export class WrightTestApi {
   constructor(
     baseUrl: string,
     private readonly token: string,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly artifactBaseUrl: string = baseUrl
   ) {
     this.baseUrl = new URL(baseUrl);
     if (!['http:', 'https:'].includes(this.baseUrl.protocol) || this.baseUrl.username || this.baseUrl.password) {
@@ -58,7 +59,7 @@ export class WrightTestApi {
   }
 
   absoluteUrl(path: string) {
-    return new URL(path, this.baseUrl).href;
+    return new URL(path, this.artifactBaseUrl).href;
   }
 }
 

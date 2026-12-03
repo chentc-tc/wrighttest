@@ -29,7 +29,7 @@
 - **Projects and roles** - organize checks, environments, schedules, alerts, and history; assign Owner, Editor, and read-only Viewer access
 - **Dashboard** - review run health, pass rates, recent failures, and flaky checks
 - **[Interface languages](#-interface-languages)** - switch the instance-wide interface between English and Russian under **System → Language**, or install administrator-managed JSON language packs
-- **AI-assisted test generation through MCP** - connect Codex, Claude Desktop, or another stdio MCP client to explore public pages, plan evidence-based Checks, group them into Suites, run them, and inspect or carefully repair failures. Uses revocable user API tokens; no LLM is embedded in WrightTest.
+- **AI-assisted test generation through MCP** - connect a local stdio client or deploy a shared Streamable HTTP endpoint. Agents can explore public pages, create Checks and Suites, and inspect run results with the user's existing project permissions.
 
 ## How WrightTest compares
 
@@ -387,7 +387,7 @@ The built-in English and Russian catalogs are checked by `npm run i18n:check`. E
 
 ## 🔌 MCP Server
 
-WrightTest includes a local stdio MCP server for compatible AI clients. It delegates project, check, suite, run, and safe browser-exploration operations to the existing backend API, preserves project roles, and uses isolated unauthenticated browser sessions. An external AI client can follow the documented generation workflow to plan evidence-backed Checks, run a Suite, and diagnose or repair confirmed test defects. Remote MCP transport and an embedded LLM are not included.
+WrightTest supports local stdio and an optional Streamable HTTP `/mcp` service. Both use personal API tokens and the same backend API, project roles, and isolated browser sessions. Teams can deploy one HTTPS endpoint for MCP clients that support Bearer token authentication.
 
 See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 32 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
 
@@ -467,7 +467,7 @@ The existing manual editor and Playwright worker remain the core execution path.
 
 ```text
 External AI Client (Codex / Claude)
-              │ stdio MCP · user API token
+              │ stdio or Streamable HTTP
               ▼
        WrightTest MCP Server
               │ authenticated HTTP API
