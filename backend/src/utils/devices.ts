@@ -6,6 +6,8 @@ const DESKTOP_1080P = 'Desktop Chrome 1080p';
 const desktop1080p = { viewport: desktopViewport, deviceScaleFactor: 1 };
 
 export const POPULAR_DEVICES = [
+  { label: 'iPhone 18 Pro', value: 'iPhone 18 Pro' },
+  { label: 'iPhone 18 Pro Max', value: 'iPhone 18 Pro Max' },
   { label: 'iPhone 15', value: 'iPhone 15' },
   { label: 'iPhone 15 Pro', value: 'iPhone 15 Pro' },
   { label: 'iPhone 15 Pro Max', value: 'iPhone 15 Pro Max' },
@@ -31,12 +33,27 @@ const CUSTOM_DEVICE_PRESETS: Record<string, BrowserContextOptions> = {
   }
 };
 
-export function isCustomDesktopDevice(device: string) {
+// These models share the screen resolutions of their iPhone 17 counterparts.
+// Prefer Playwright's native descriptors when they become available.
+const PLAYWRIGHT_DEVICE_FALLBACKS: Readonly<Record<string, string>> = {
+  'iPhone 18 Pro': 'iPhone 17 Pro',
+  'iPhone 18 Pro Max': 'iPhone 17 Pro Max'
+};
+
+function isCustomDesktopDevice(device: string) {
   return Object.hasOwn(CUSTOM_DEVICE_PRESETS, device);
 }
 
+export function resolvePlaywrightDeviceName(device?: string | null) {
+  if (!device || isCustomDesktopDevice(device)) return undefined;
+  if (Object.hasOwn(devices, device)) return device;
+  if (!Object.hasOwn(PLAYWRIGHT_DEVICE_FALLBACKS, device)) return undefined;
+  const fallback = PLAYWRIGHT_DEVICE_FALLBACKS[device];
+  return Object.hasOwn(devices, fallback) ? fallback : undefined;
+}
+
 export function isKnownDevice(device: string) {
-  return isCustomDesktopDevice(device) || Object.hasOwn(devices, device);
+  return isCustomDesktopDevice(device) || resolvePlaywrightDeviceName(device) !== undefined;
 }
 
 export function getAvailableDevices() {
@@ -47,8 +64,6 @@ export function resolveDeviceConfig(device?: string | null): BrowserContextOptio
   if (device && isCustomDesktopDevice(device)) {
     return CUSTOM_DEVICE_PRESETS[device];
   }
-  if (device && Object.hasOwn(devices, device)) {
-    return devices[device];
-  }
-  return desktop1080p;
+  const deviceName = resolvePlaywrightDeviceName(device);
+  return deviceName ? devices[deviceName] : desktop1080p;
 }

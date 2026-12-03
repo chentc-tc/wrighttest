@@ -134,6 +134,11 @@ export interface ProjectCheckLatestRun {
 }
 
 export interface ProjectCheck extends Test {
+  deviceProfile?: {
+    isMobile: boolean;
+    viewport?: { width: number; height: number } | null;
+    deviceScaleFactor: number;
+  };
   runCount: number;
   lastRunAt: string | null;
   lastRunStatus: RunStatus | null;

@@ -13,6 +13,7 @@ import {
 } from '../utils/project-access';
 import { deleteAuthStateArtifact } from '../services/auth-state';
 import { projectCheckOrder } from '../services/check-order';
+import { resolveDeviceConfig } from '../utils/devices';
 
 type ProjectListItem = {
   id: string;
@@ -380,6 +381,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       },
       tests: project.tests.map((test) => {
         const latestRun = test.runs[0] ?? null;
+        const { isMobile = false, viewport, deviceScaleFactor = 1 } = resolveDeviceConfig(test.device);
         const mergedSchedules = new Map<string, { id: string; name: string; cron: string; enabled: boolean }>();
         for (const schedule of test.schedules) {
           mergedSchedules.set(schedule.id, schedule);
@@ -389,6 +391,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
         }
         return {
           ...test,
+          deviceProfile: { isMobile, viewport, deviceScaleFactor },
           runCount: test._count.runs,
           lastRunAt: latestRun?.startedAt ?? null,
           lastRunStatus: latestRun?.status ?? null,

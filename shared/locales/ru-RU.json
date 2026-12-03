@@ -523,6 +523,7 @@
   "step.action.waitForSelector": "Дождаться элемента",
   "step.duplicate": "Дублировать шаг",
   "step.moveUp": "Переместить вверх",
+  "step.moveStep": "Переместить шаг {{number}}",
   "step.moveDown": "Переместить вниз",
   "step.more": "Ещё",
   "step.collapse": "Свернуть шаг",

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Alert,
   Button,
@@ -26,6 +27,7 @@ import {
   CheckCircleOutlined,
   CopyOutlined,
   DeleteOutlined,
+  DesktopOutlined,
   DownOutlined,
   EditOutlined,
   EllipsisOutlined,
@@ -78,7 +80,8 @@ import {
 } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
-import CheckOrderHandle, { type CheckDragState, type CheckDropTarget } from '../components/CheckOrderHandle';
+import OrderDragHandle from '../components/OrderDragHandle';
+import { CHECK_ORDER_LAYOUT, type OrderDropTarget } from '../components/order-drag';
 import ProjectRunHistory from '../components/ProjectRunHistory';
 import RunListItem, { RunErrorSummary } from '../components/RunListItem';
 import RunResultButton from '../components/RunResultButton';
@@ -107,6 +110,25 @@ import type {
 const { Content } = Layout;
 const { Title, Text } = Typography;
 const APP_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+function renderCheckDevice({ device, deviceProfile }: ProjectCheck, t: TFunction) {
+  const isMobile = deviceProfile?.isMobile ?? Boolean(device && !device.startsWith('Desktop '));
+  if (isMobile) {
+    return <Tag icon={<MobileOutlined />} color="blue">{device}</Tag>;
+  }
+
+  const viewport = deviceProfile?.viewport;
+  const scale = deviceProfile?.deviceScaleFactor;
+  const isHiDpi = scale === undefined ? Boolean(device?.endsWith(' HiDPI')) : scale > 1;
+  const desktop = t('project.desktop');
+  const detail = isHiDpi ? 'HiDPI' : viewport ? `${viewport.height}p` : null;
+  const title = viewport ? `${viewport.width} × ${viewport.height} · ${scale ?? 1}×` : device ?? undefined;
+  return (
+    <Tag icon={<DesktopOutlined />} title={title}>
+      {detail ? `${desktop} · ${detail}` : desktop}
+    </Tag>
+  );
+}
 
 type ProjectTabKey = 'overview' | 'checks' | 'suites' | 'runs' | 'schedules' | 'environments' | 'authentication' | 'alerts' | 'settings' | 'members';
 type EntityMode = 'create' | 'edit';
@@ -552,7 +574,6 @@ export default function ProjectPage() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [channels, setChannels] = useState<NotificationChannel[]>([]);
   const [loading, setLoading] = useState(true);
-  const [checkDrag, setCheckDrag] = useState<CheckDragState | null>(null);
   const [savingCheckOrder, setSavingCheckOrder] = useState(false);
   const activeTab = resolveTabFromPathname(location.pathname);
   const [importing, setImporting] = useState(false);
@@ -1372,28 +1393,20 @@ export default function ProjectPage() {
       message.success(t('project.checkDeleted'));
   };
 
-  const handleMoveCheck = async (checkId: string, target: CheckDropTarget) => {
+  const handleMoveCheck = async (checkId: string, target: OrderDropTarget) => {
     if (!canWriteProject || savingCheckOrder) return;
     setSavingCheckOrder(true);
     try {
-      const checkIds = await moveProjectCheck(shellProject.id, { checkId, ...target });
-      applyCheckOrder(checkIds);
+      const checkIds = await moveProjectCheck(shellProject.id, {
+        checkId, targetCheckId: target.targetId, placement: target.placement
+      });
+      flushSync(() => applyCheckOrder(checkIds));
     } catch {
       message.error(t('project.checkOrderSaveFailed'));
       await reloadProject();
     } finally {
       setSavingCheckOrder(false);
     }
-  };
-
-  const updateCheckDrag = (drag: CheckDragState | null) => {
-    setCheckDrag((current) =>
-      current?.checkId === drag?.checkId &&
-      current?.target?.targetCheckId === drag?.target?.targetCheckId &&
-      current?.target?.placement === drag?.target?.placement
-        ? current
-        : drag
-    );
   };
 
   const handleDuplicateCheck = async (check: ProjectCheck) => {
@@ -1858,17 +1871,17 @@ export default function ProjectPage() {
       width: 44,
       className: 'wt-check-order-cell',
       render: (_: unknown, row: ProjectCheck, index: number) => (
-        <CheckOrderHandle
-          checkId={row.id}
-          checkName={row.name}
+        <OrderDragHandle
+          label={t('project.moveCheck', { name: row.name })}
+          help={t('project.checkOrderHelp')}
+          layout={CHECK_ORDER_LAYOUT}
           disabled={savingCheckOrder || projectChecks.length < 2}
-          onDragChange={updateCheckDrag}
-          onMove={(target) => void handleMoveCheck(row.id, target)}
+          onMove={(target) => handleMoveCheck(row.id, target)}
           onMoveByStep={async (direction) => {
             const adjacent = projectChecks[index + direction];
             if (adjacent) {
               await handleMoveCheck(row.id, {
-                targetCheckId: adjacent.id,
+                targetId: adjacent.id,
                 placement: direction < 0 ? 'before' : 'after'
               });
             }
@@ -1935,16 +1948,9 @@ export default function ProjectPage() {
     },
     {
       title: t('project.device'),
-      width: 120,
+      width: 160,
       responsive: ['xl'] as const,
-      render: (_: unknown, row: ProjectCheck) =>
-        row.device ? (
-          <Tag icon={<MobileOutlined />} color="blue">
-            {row.device}
-          </Tag>
-        ) : (
-          <Tag>{t('project.desktop')}</Tag>
-        )
+      render: (_: unknown, row: ProjectCheck) => renderCheckDevice(row, t)
     },
     {
       title: t('project.runsCount'),
@@ -2235,13 +2241,7 @@ export default function ProjectPage() {
                     dataSource={projectChecks}
                     rowKey="id"
                     pagination={false}
-                    rowClassName={(row) => {
-                      if (row.id === checkDrag?.checkId) return 'clickable-row wt-check-order-source';
-                      if (row.id === checkDrag?.target?.targetCheckId) {
-                        return `clickable-row wt-check-order-${checkDrag.target.placement}`;
-                      }
-                      return 'clickable-row';
-                    }}
+                    rowClassName={() => 'clickable-row'}
                     onRow={(row) => ({ onClick: () => openCheck(row.id) })}
                     columns={checkColumns as never}
                   />

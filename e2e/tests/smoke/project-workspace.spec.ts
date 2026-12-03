@@ -103,14 +103,41 @@ test('checks can be reordered and new checks append to the saved order', async (
     const firstRow = page.getByRole('row').filter({
       has: page.getByRole('link', { name: workspace.checkName, exact: true })
     });
+    const secondRow = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Module 02', exact: true }) });
+    const sourceRow = handle.locator('xpath=ancestor::tr');
+    const preview = page.locator('.wt-order-preview');
+    const gap = page.locator('.wt-order-gap');
     await handle.hover();
     const firstBounds = await firstRow.boundingBox();
     expect(firstBounds).not.toBeNull();
+    const secondBounds = await secondRow.boundingBox();
+    const sourceHeight = (await sourceRow.boundingBox())!.height;
+    const target = { x: firstBounds!.x + 24, y: firstBounds!.y + 8 };
+
     await page.mouse.down();
-    await page.mouse.move(firstBounds!.x + 20, firstBounds!.y + 8, { steps: 8 });
-    await expect(firstRow).toHaveClass(/wt-check-order-before/);
+    await page.mouse.move(target.x, target.y, { steps: 8 });
+    await expect(preview).toBeVisible();
+    await expect(preview).toContainText('Module 03');
+    await expect(sourceRow).toHaveCSS('opacity', '0');
+    await expect(gap).toBeVisible();
+    expect((await gap.boundingBox())!.height).toBeCloseTo(sourceHeight);
+    await expect.poll(async () => (await firstRow.boundingBox())!.y).toBeCloseTo(firstBounds!.y + sourceHeight);
+    await expect.poll(async () => (await secondRow.boundingBox())!.y).toBeCloseTo(secondBounds!.y + sourceHeight);
+    const previewStart = await preview.boundingBox();
+    await page.mouse.move(target.x + 16, target.y);
+    await expect.poll(async () => (await preview.boundingBox())!.x).toBeCloseTo(previewStart!.x + 16);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(checkLinks).toHaveText([workspace.checkName, 'Module 02', 'Module 03']);
+
+    await handle.hover();
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 8 });
+    await expect(gap).toBeVisible();
     await page.mouse.up();
     await expect(checkLinks).toHaveText(['Module 03', workspace.checkName, 'Module 02']);
+    await expect(preview).toHaveCount(0);
 
     await page.reload();
     await expect(checkLinks).toHaveText(['Module 03', workspace.checkName, 'Module 02']);
@@ -190,4 +217,115 @@ test('check opens in the editor and its fields can be edited without saving', as
   await checkName.fill(`${workspace.checkName} draft`);
   await expect(checkName).toHaveValue(`${workspace.checkName} draft`);
   await expect(page.getByRole('button', { name: 'Save changes' }).first()).toBeEnabled();
+});
+
+test('checks display desktop and mobile icons based on the device profile', async ({ page, workspace }) => {
+  const fixtures = [
+    { name: 'Explicit desktop 1080p', device: 'Desktop Chrome 1080p', label: 'Desktop · 1080p', title: '1920 × 1080 · 1×' },
+    { name: 'Explicit desktop 720p', device: 'Desktop Chrome', label: 'Desktop · 720p', title: '1280 × 720 · 1×' },
+    { name: 'Explicit desktop HiDPI', device: 'Desktop Chrome HiDPI', label: 'Desktop · HiDPI', title: '1920 × 1080 · 2×' },
+    { name: 'Explicit mobile', device: 'iPhone 15' }
+  ];
+  const createdIds: string[] = [];
+  const rowFor = (name: string) => page.getByRole('row').filter({
+    has: page.getByRole('link', { name, exact: true })
+  });
+  const deviceBadge = (name: string, label: string) => rowFor(name).locator('.ant-tag').filter({ hasText: label });
+
+  try {
+    const url = 'data:text/html,<title>Device icon fixture</title>';
+    for (const { name, device } of fixtures) {
+      const response = await workspace.adminApi.post(`/projects/${workspace.projectId}/tests`, {
+        data: { name, device, url, steps: [{ action: 'goto', value: url }] }
+      });
+      expect(response.ok()).toBeTruthy();
+      createdIds.push(((await response.json()) as { id: string }).id);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openAuthenticatedPage(page, workspace.owner, `/projects/${workspace.projectId}/checks`);
+    const defaultBadge = deviceBadge(workspace.checkName, 'Desktop · 1080p');
+    await expect(defaultBadge.locator('.anticon-desktop')).toBeVisible();
+    await expect(defaultBadge).toHaveAttribute('title', '1920 × 1080 · 1×');
+
+    for (const { name, label, title } of fixtures) {
+      if (!label || !title) continue;
+      const badge = deviceBadge(name, label);
+      await expect(badge.locator('.anticon-desktop')).toBeVisible();
+      await expect(badge).toHaveAttribute('title', title);
+      await expect(rowFor(name).locator('.anticon-mobile')).toHaveCount(0);
+    }
+    const mobile = deviceBadge('Explicit mobile', 'iPhone 15');
+    await expect(mobile.locator('.anticon-mobile')).toBeVisible();
+  } finally {
+    for (const id of createdIds) await workspace.adminApi.delete(`/tests/${id}`);
+  }
+});
+
+test('check steps can be dragged, cancelled, and saved in their new order', async ({ page, workspace }) => {
+  const url = 'data:text/html,' + encodeURIComponent('<title>Step ordering fixture</title>');
+  const created = await workspace.adminApi.post(`/projects/${workspace.projectId}/tests`, {
+    data: {
+      name: 'Step ordering fixture',
+      url,
+      steps: [
+        { action: 'goto', value: url },
+        { action: 'assertTitle', expected: 'Step ordering fixture' },
+        { action: 'assertURL', expected: url }
+      ]
+    }
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json() as { id: string };
+  const editPath = `/tests/${id}/edit`;
+  const steps = page.locator('.wt-editor-step-list > [data-step-index]');
+  const preview = page.locator('.wt-order-preview');
+  const readActions = async () => {
+    const stored = await workspace.adminApi.get(`/tests/${id}`);
+    expect(stored.ok()).toBeTruthy();
+    return ((await stored.json()) as { steps: Array<{ action: string }> }).steps.map(({ action }) => action);
+  };
+
+  try {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await openAuthenticatedPage(page, workspace.owner, editPath);
+    await expect(steps).toHaveCount(3);
+    await steps.nth(2).getByRole('button', { name: 'Collapse step' }).click();
+    const handle = page.getByRole('button', { name: 'Move step 3', exact: true });
+    const dragToSecond = async () => {
+      await handle.hover();
+      const bounds = (await steps.nth(1).boundingBox())!;
+      const sourceHeight = (await steps.nth(2).boundingBox())!.height;
+      await page.mouse.down();
+      await page.mouse.move(bounds.x + 20, bounds.y + 10, { steps: 8 });
+      await expect(preview).toBeVisible();
+      await expect(preview).toContainText('Assert URL');
+      await expect(page.locator('.wt-order-gap')).toBeVisible();
+      await expect.poll(async () => (await steps.nth(1).boundingBox())!.y).toBeGreaterThan(bounds.y + sourceHeight);
+    };
+
+    await dragToSecond();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    await expect(steps.nth(1)).toContainText('Assert title');
+
+    await dragToSecond();
+    await page.mouse.up();
+    await expect(steps.nth(1)).toContainText('Assert URL');
+    await expect(steps.nth(1).getByRole('button', { name: 'Expand step' })).toBeVisible();
+    await expect(steps.nth(2)).toContainText('Assert title');
+    expect(await readActions()).toEqual(['goto', 'assertTitle', 'assertURL']);
+
+    const save = page.getByRole('button', { name: 'Save changes', exact: true });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${workspace.projectId}/checks$`));
+    expect(await readActions()).toEqual(['goto', 'assertURL', 'assertTitle']);
+    await page.goto(editPath);
+    await expect(steps.nth(1)).toContainText('Assert URL');
+    await expect(steps.nth(2)).toContainText('Assert title');
+  } finally {
+    await workspace.adminApi.delete(`/tests/${id}`);
+  }
 });

@@ -24,7 +24,8 @@ import {
   SaveOutlined
 } from '@ant-design/icons';
 import { Alert, Button, Card, Checkbox, Collapse, Dropdown, Input, InputNumber, message, Select, Space, Tag, Tooltip, Typography } from 'antd';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -35,6 +36,8 @@ import VariableAutocompleteInput from './VariableAutocompleteInput';
 import { isSecretVariableName } from '../utils/secret-variable';
 import SqlCodeEditor from './SqlCodeEditor';
 import HttpRequestEditor from './HttpRequestEditor';
+import OrderDragHandle from './OrderDragHandle';
+import { STEP_ORDER_LAYOUT } from './order-drag';
 import { safeHttpUrl } from '../utils/safe-display';
 import './database-testing.css';
 
@@ -168,23 +171,24 @@ function parameterType(value: SqlParameterValue): SqlParameterType {
 
 export default function StepEditor({ steps, onChange, readOnly = false, validationResults, stepIssues = [], variableNames = [], projectVariables = [], testDataVariableNames = [], databaseConnections = [], projectId, defaultDatabaseConnectionId }: Props) {
   const { t } = useTranslation();
+  const identities = useRef({ next: 0, keys: new WeakMap<Step, number>() });
+  const getStepKey = useCallback((step: Step) => {
+    const current = identities.current;
+    const existing = current.keys.get(step);
+    if (existing !== undefined) return existing;
+    const key = current.next++;
+    current.keys.set(step, key);
+    return key;
+  }, []);
   const [collapsedSteps, setCollapsedSteps] = useState<Set<number>>(() => new Set());
   const [parameterDrafts, setParameterDrafts] = useState<Record<number, string>>({});
-  const [rawParameterIndex, setRawParameterIndex] = useState<number | null>(null);
+  const [rawParameterStepKey, setRawParameterStepKey] = useState<number | null>(null);
   const [parameterNameDrafts, setParameterNameDrafts] = useState<Record<string, string>>({});
   const addStep = () => {
-    const newIndex = steps.length;
-    setCollapsedSteps((current) => {
-      if (!current.has(newIndex)) return current;
-      const next = new Set(current);
-      next.delete(newIndex);
-      return next;
-    });
     onChange([...steps, { action: 'goto', value: '' }]);
   };
 
   const removeStep = (index: number) => {
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => stepIndex < index ? stepIndex : stepIndex > index ? stepIndex - 1 : -1).filter((stepIndex) => stepIndex >= 0)));
     onChange(steps.filter((_, idx) => idx !== index));
   };
 
@@ -192,30 +196,27 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
     const cloned = { ...steps[index] };
     const nextSteps = [...steps];
     nextSteps.splice(index + 1, 0, cloned);
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => stepIndex > index ? stepIndex + 1 : stepIndex)));
     onChange(nextSteps);
   };
 
-  const moveStep = (index: number, direction: -1 | 1) => {
-    const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= steps.length) return;
+  const moveStep = (index: number, nextIndex: number) => {
+    if (readOnly || !Number.isInteger(nextIndex) || nextIndex === index || nextIndex < 0 || nextIndex >= steps.length) return;
     const nextSteps = [...steps];
     const [moved] = nextSteps.splice(index, 1);
     nextSteps.splice(nextIndex, 0, moved);
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => {
-      if (stepIndex === index) return nextIndex;
-      if (index < nextIndex && stepIndex > index && stepIndex <= nextIndex) return stepIndex - 1;
-      if (nextIndex < index && stepIndex >= nextIndex && stepIndex < index) return stepIndex + 1;
-      return stepIndex;
-    })));
     onChange(nextSteps);
   };
 
-  const updateStep = (index: number, patch: Partial<Step>) =>
-    onChange(steps.map((step, idx) => (idx === index ? { ...step, ...patch } : step)));
+  const updateStep = (index: number, patch: Partial<Step>) => {
+    const before = steps[index];
+    const updated = { ...before, ...patch };
+    identities.current.keys.set(updated, getStepKey(before));
+    onChange(steps.map((step, idx) => idx === index ? updated : step));
+  };
 
   const updateParameters = (index: number, parameters: Record<string, SqlParameterValue>) => {
-    setParameterDrafts((current) => { const next = { ...current }; delete next[index]; return next; });
+    const key = getStepKey(steps[index]);
+    setParameterDrafts((current) => { const next = { ...current }; delete next[key]; return next; });
     updateStep(index, { parameters });
   };
 
@@ -223,11 +224,12 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
     const issueIndex = stepIssues.findIndex((issue) => Boolean(issue?.message || issue?.selector || issue?.value || issue?.expected));
     const validationIndex = validationResults?.findIndex((result) => result.status === 'not_found' || result.status === 'action_failed');
     const invalidIndex = issueIndex >= 0 ? issueIndex : validationIndex != null && validationIndex >= 0 ? validationIndex : -1;
-    if (invalidIndex < 0) return;
+    if (invalidIndex < 0 || !steps[invalidIndex]) return;
+    const invalidKey = getStepKey(steps[invalidIndex]);
     setCollapsedSteps((current) => {
-      if (!current.has(invalidIndex)) return current;
+      if (!current.has(invalidKey)) return current;
       const next = new Set(current);
-      next.delete(invalidIndex);
+      next.delete(invalidKey);
       return next;
     });
     const timer = window.setTimeout(() => {
@@ -236,10 +238,10 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
       card?.querySelector<HTMLElement>('.ant-input-status-error input, .ant-select-status-error, [aria-invalid="true"]')?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [stepIssues, validationResults]);
+  }, [getStepKey, stepIssues, steps, validationResults]);
 
   const setAllCollapsed = (collapsed: boolean) => {
-    setCollapsedSteps(collapsed ? new Set(steps.map((_, index) => index)) : new Set());
+    setCollapsedSteps(collapsed ? new Set(steps.map(getStepKey)) : new Set());
   };
 
   const changeParameterType = (index: number, key: string, value: SqlParameterValue, type: SqlParameterType) => {
@@ -259,6 +261,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
         <Button size="small" onClick={() => setAllCollapsed(false)}>{t('step.expandAll')}</Button>
       </Space>}
       {steps.map((step, index) => {
+        const stepKey = getStepKey(step);
         const opt = ACTION_OPTIONS.find((candidate) => candidate.value === step.action)!;
         const validation = validationResults?.[index];
         const fieldIssue = stepIssues[index];
@@ -270,7 +273,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
         const needsValue = opt.needsValue;
         const needsExpected = opt.needsExpected;
         const stepLabel = humanizeStepAction(step.action, t);
-        const isCollapsed = collapsedSteps.has(index);
+        const isCollapsed = collapsedSteps.has(stepKey);
         const isInvalid = isHardInvalid || validation?.status === 'ambiguous';
         const stepSummary = step.action === 'httpRequest'
           ? [step.http?.method, step.http?.url ? safeHttpUrl(step.http.url) : t('http.urlRequired'), step.http?.assertions?.length ? t('http.assertionCount', { count: step.http.assertions.length }) : undefined, step.http?.capture?.length ? t('http.captureCount', { count: step.http.capture.length }) : undefined].filter(Boolean).join(' · ')
@@ -325,7 +328,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
 
         return (
           <Card
-            key={`${index}-${step.action}`}
+            key={`${stepKey}-${step.action}`}
             className="wt-editor-step-card"
             size="small"
             style={{
@@ -352,7 +355,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   event.stopPropagation();
                   setCollapsedSteps((current) => {
                     const next = new Set(current);
-                    if (next.has(index)) next.delete(index); else next.add(index);
+                    if (next.has(stepKey)) next.delete(stepKey); else next.add(stepKey);
                     return next;
                   });
                 }}
@@ -371,8 +374,8 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                     domEvent.stopPropagation();
                     if (readOnly) return;
                     if (key === 'duplicate') duplicateStep(index);
-                    if (key === 'move-up') moveStep(index, -1);
-                    if (key === 'move-down') moveStep(index, 1);
+                    if (key === 'move-up') moveStep(index, index - 1);
+                    if (key === 'move-down') moveStep(index, index + 1);
                     if (key === 'delete') removeStep(index);
                   }
                 }}
@@ -385,7 +388,16 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
             }
               title={
                 <Space size={8} wrap className="wt-editor-step-card__title">
-                  <HolderOutlined style={{ color: '#8c8c8c', cursor: 'grab' }} />
+                  {!readOnly && steps.length > 1 && (
+                    <OrderDragHandle
+                      label={t('step.moveStep', { number: index + 1 })}
+                      help={t('project.checkOrderHelp')}
+                      layout={STEP_ORDER_LAYOUT}
+                      disabled={false}
+                      onMove={({ targetId }) => flushSync(() => moveStep(index, Number(targetId)))}
+                      onMoveByStep={(direction) => moveStep(index, index + direction)}
+                    />
+                  )}
                 <span style={{ color: opt.group === 'Assertions' ? '#722ed1' : '#1677ff' }}>
                   {opt.icon}
                 </span>
@@ -661,27 +673,27 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                         updateParameters(index, { ...existing, [`param${suffix}`]: '' });
                       }}>{t('connections.addParameter')}</Button>
                       <Button size="small" type="link" disabled={readOnly} onClick={() => {
-                        if (rawParameterIndex === index) setRawParameterIndex(null);
+                        if (rawParameterStepKey === stepKey) setRawParameterStepKey(null);
                         else {
-                          setParameterDrafts((current) => ({ ...current, [index]: JSON.stringify(step.parameters ?? {}, null, 2) }));
-                          setRawParameterIndex(index);
+                          setParameterDrafts((current) => ({ ...current, [stepKey]: JSON.stringify(step.parameters ?? {}, null, 2) }));
+                          setRawParameterStepKey(stepKey);
                         }
                       }}>
-                        {rawParameterIndex === index ? t('connections.parameterTable') : t('connections.rawJson')}
+                        {rawParameterStepKey === stepKey ? t('connections.parameterTable') : t('connections.rawJson')}
                       </Button>
                     </Space>
                   </div>
-                  {rawParameterIndex === index ? (
+                  {rawParameterStepKey === stepKey ? (
                     <Input.TextArea
-                      value={parameterDrafts[index] ?? JSON.stringify(step.parameters ?? {}, null, 2)}
+                      value={parameterDrafts[stepKey] ?? JSON.stringify(step.parameters ?? {}, null, 2)}
                       placeholder={'{\n  "orderId": "{{ORDER_ID}}"\n}'}
                       autoSize={{ minRows: 3, maxRows: 8 }}
                       spellCheck={false}
                       disabled={readOnly}
-                      status={parameterDrafts[index] && (() => { try { JSON.parse(parameterDrafts[index]); return false; } catch { return true; } })() ? 'error' : undefined}
+                      status={parameterDrafts[stepKey] && (() => { try { JSON.parse(parameterDrafts[stepKey]); return false; } catch { return true; } })() ? 'error' : undefined}
                       onChange={(event) => {
                         const draft = event.target.value;
-                        setParameterDrafts((current) => ({ ...current, [index]: draft }));
+                        setParameterDrafts((current) => ({ ...current, [stepKey]: draft }));
                         try {
                           const parsed = JSON.parse(draft);
                           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.values(parsed).every((value) => value === null || ['string', 'number', 'boolean'].includes(typeof value))) {
@@ -695,7 +707,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   ) : <div className="wt-sql-parameter-table">
                     <div className="wt-sql-parameter-header"><span>{t('connections.parameter')}</span><span>{t('connections.value')}</span><span>{t('connections.type')}</span><span /></div>
                     {Object.entries(step.parameters ?? {}).map(([key, value]) => {
-                      const draftKey = `${index}:${key}`;
+                      const draftKey = `${stepKey}:${key}`;
                       const draftName = parameterNameDrafts[draftKey];
                       const nameIsValid = /^[A-Za-z_][A-Za-z\d_]*$/.test(draftName ?? key);
                       return <div className="wt-sql-parameter-row" key={key}>

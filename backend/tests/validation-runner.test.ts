@@ -4,7 +4,7 @@ import http from 'node:http';
 import test from 'node:test';
 import { parseAuthStorageState } from '../src/services/auth-state-storage';
 import { runValidationInSubprocess } from '../src/services/validation-runner';
-import { getAvailableDevices } from '../src/utils/devices';
+import { getAvailableDevices, resolvePlaywrightDeviceName } from '../src/utils/devices';
 
 test('validation applies the advertised desktop presets and the 1080p default', { timeout: 15_000 }, async () => {
   const html = `<!doctype html><main></main><script>
@@ -29,6 +29,31 @@ test('validation applies the advertised desktop presets and the 1080p default', 
 
     assert.equal(report.valid, true, `${device ?? 'default'}: ${JSON.stringify(report.results)}`);
     assert.deepEqual(report.results.map((result) => result.status), ['ok']);
+  }
+});
+
+test('iPhone 18 Pro presets use mobile dimensions and touch input', { timeout: 15_000 }, async () => {
+  const html = `<!doctype html>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <main></main><script>
+      document.querySelector('main').textContent = [
+        screen.width, screen.height, innerWidth, devicePixelRatio, navigator.maxTouchPoints > 0
+      ].join(':');
+    </script>`;
+  const url = `data:text/html,${encodeURIComponent(html)}`;
+  const presets = [
+    ['iPhone 18 Pro', '402:874:402:3:true'],
+    ['iPhone 18 Pro Max', '440:956:440:3:true']
+  ] as const;
+
+  for (const [device, expected] of presets) {
+    assert.ok(getAvailableDevices().some(({ label, value }) => label === device && value === device));
+    assert.ok(resolvePlaywrightDeviceName(device));
+    const report = await runValidationInSubprocess(url, [{
+      action: 'assertVisible',
+      selector: `page.getByText('${expected}', { exact: true })`
+    }], device);
+    assert.deepEqual(report.results.map(({ status }) => status), ['ok'], JSON.stringify(report.results));
   }
 });
 

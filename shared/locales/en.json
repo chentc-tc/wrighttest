@@ -493,6 +493,7 @@
   ,"step.action.waitForSelector": "Wait for element"
   ,"step.duplicate": "Duplicate step"
   ,"step.moveUp": "Move up"
+  ,"step.moveStep": "Move step {{number}}"
   ,"step.moveDown": "Move down"
   ,"step.more": "More"
   ,"step.collapse": "Collapse step"

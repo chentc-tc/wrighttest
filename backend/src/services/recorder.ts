@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { v4 as uuidv4 } from 'uuid';
 import { chromium, devices, firefox, webkit } from 'playwright';
 import { resolveBrowserUrl } from '../utils/runtime-url';
-import { isCustomDesktopDevice, resolveDeviceConfig } from '../utils/devices';
+import { resolveDeviceConfig, resolvePlaywrightDeviceName } from '../utils/devices';
 import { deriveSelectorCandidates } from '../utils/selector-variants';
 import type { Step } from '../types/step';
 import type { AuthStorageState } from './auth-state-storage';
@@ -354,18 +354,19 @@ export async function startRecording(
   const recordingDir = inDocker ? path.join(BACKEND_DIR, 'recordings') : TMP_DIR;
   const outputFile = path.join(recordingDir, `${id}.ts`);
   const storageFile = storageState ? path.join(recordingDir, `${id}.storage.json`) : undefined;
+  const deviceName = resolvePlaywrightDeviceName(device);
   let proc: ChildProcess | undefined;
 
   try {
     await fsPromises.mkdir(recordingDir, { recursive: true, mode: 0o700 });
     if (process.platform !== 'win32') await fsPromises.chmod(recordingDir, 0o700);
-    if (!inDocker) await assertRecordingBrowserAvailable(device);
+    if (!inDocker) await assertRecordingBrowserAvailable(deviceName);
     await stopActiveSessions();
 
     const resolvedUrl = resolveBrowserUrl(startUrl);
     const browserUrl = inDocker ? resolveDockerRecordingUrl(resolvedUrl) : resolvedUrl;
     const browserOutputFile = inDocker ? `/recordings/${id}.ts` : outputFile;
-    const deviceArgs = device && !isCustomDesktopDevice(device) ? ['--device', device] : [];
+    const deviceArgs = deviceName ? ['--device', deviceName] : [];
     const { viewport } = resolveDeviceConfig(device);
     const viewportArgs = viewport ? ['--viewport-size', `${viewport.width},${viewport.height}`] : [];
     const storageArgs = storageFile
