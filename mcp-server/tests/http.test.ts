@@ -81,7 +81,7 @@ test('remote agents create, inspect, and list checks using their own WrightTest 
 
   const [editor, viewer] = await Promise.all([connect(editorToken), connect(viewerToken)]);
   const tools = await editor.listTools();
-  assert.equal(tools.tools.length, 32);
+  assert.equal(tools.tools.length, 34);
   assert.ok(tools.tools.some(tool => tool.name === 'create_check'));
   assert.equal(tools.tools.find(tool => tool.name === 'get_check')?.annotations?.readOnlyHint, true);
   const input = { projectId: 'project-1', name: 'Page title', url: 'https://example.com' };
@@ -99,5 +99,5 @@ test('remote agents create, inspect, and list checks using their own WrightTest 
 
   activeTokens.delete(editorToken);
   await assert.rejects(editor.listTools(), /401|Unauthorized/i);
-  assert.equal((await viewer.listTools()).tools.length, 32);
+  assert.equal((await viewer.listTools()).tools.length, 34);
 });

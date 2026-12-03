@@ -26,6 +26,7 @@ import type {
 import { BACKEND_URL } from '../utils/runtimeConfig';
 
 export type TestPayload = {
+  moduleId?: string | null;
   name: string;
   url: string;
   steps: Step[];
@@ -156,8 +157,8 @@ export const deleteProject = (id: string) =>
 export const updateProject = (id: string, data: { name: string }) =>
   api.patch<Project>(`/projects/${id}`, data).then((r) => r.data);
 
-export const getProject = (id: string) =>
-  api.get<ProjectWorkspace>(`/projects/${id}`).then((r) => r.data);
+export const getProject = (id: string, compact = false) =>
+  api.get<ProjectWorkspace>(`/projects/${id}`, { params: compact ? { compact: 1 } : undefined }).then((r) => r.data);
 
 export const moveProjectCheck = (
   projectId: string,

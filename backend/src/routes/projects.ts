@@ -70,6 +70,21 @@ function serializeProjectMember(member: {
   };
 }
 
+function summarizeSteps(value: unknown) {
+  const steps = Array.isArray(value) ? value : [];
+  const variables = new Set<string>();
+  let hasVariables = false;
+  for (const step of steps) {
+    for (const field of [step?.selector, step?.value, step?.expected]) {
+      if (typeof field !== 'string') continue;
+      if (/{{\s*[\w.-]+\s*}}/.test(field)) hasVariables = true;
+      for (const match of field.matchAll(/{{(\w+)}}/g)) variables.add(match[1]);
+    }
+  }
+  return { steps: [], stepCount: steps.length, stepVariables: [...variables], hasVariables,
+    hasAssertion: steps.some(s => s?.action?.startsWith('assert')) };
+}
+
 export async function projectRoutes(fastify: FastifyInstance) {
   fastify.get('/projects', async (req, reply) => {
     const { userId } = getAuthUser(req);
@@ -299,39 +314,14 @@ export async function projectRoutes(fastify: FastifyInstance) {
     }
 
     const recentWindow = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const runs = testIds.length
+    const recentRuns = testIds.length
       ? await prisma.testRun.findMany({
-          where: {
-            testId: { in: testIds }
-          },
-          select: {
-            id: true,
-            status: true,
-            startedAt: true,
-            durationMs: true,
-            testId: true,
-            test: {
-              select: {
-                projectId: true
-              }
-            }
-          },
-          orderBy: { startedAt: 'desc' }
+          where: { testId: { in: testIds }, startedAt: { gte: recentWindow } },
+          select: { status: true, durationMs: true, testId: true }
         })
       : [];
-
-    const recentRuns = runs.filter((run) => run.startedAt >= recentWindow);
-    const latestRunsByTest = new Map<string, (typeof runs)[number][]>();
-
-    for (const run of runs) {
-      const list = latestRunsByTest.get(run.testId) ?? [];
-      if (!list.some((item) => item.testId === run.testId)) {
-        list.push(run);
-        latestRunsByTest.set(run.testId, list);
-      }
-    }
-
-    const latestProjectRun = runs[0] ?? null;
+    const latestProjectRun = project.tests.flatMap(test => test.runs)
+      .sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime())[0];
     const totalRuns30d = recentRuns.length;
     const passedRuns30d = recentRuns.filter((run) => run.status === 'PASSED').length;
     const failedRuns30d = recentRuns.filter((run) => run.status === 'FAILED').length;
@@ -344,14 +334,10 @@ export async function projectRoutes(fastify: FastifyInstance) {
               avgDurationSamples.length
           )
         : null;
-    const failedChecks = project.tests.filter((test) => {
-      const latestRun = latestRunsByTest.get(test.id)?.[0];
-      return latestRun?.status === 'FAILED';
-    }).length;
-    const flakyChecks = project.tests.filter((test) => {
-      const statuses = recentRuns.filter((run) => run.testId === test.id).map((run) => run.status);
-      return statuses.includes('PASSED') && statuses.includes('FAILED');
-    }).length;
+    const failedChecks = project.tests.filter(test => test.runs[0]?.status === 'FAILED').length;
+    const passed = new Set(recentRuns.filter(run => run.status === 'PASSED').map(run => run.testId));
+    const flakyChecks = new Set(recentRuns.filter(run => run.status === 'FAILED' && passed.has(run.testId))
+      .map(run => run.testId)).size;
     const activeSchedules = new Map<string, { id: string; name: string; cron: string; enabled: boolean }>();
     for (const schedule of project.schedules) {
       activeSchedules.set(schedule.id, schedule);
@@ -391,6 +377,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
         }
         return {
           ...test,
+          ...((req.query as { compact?: string }).compact === '1' ? summarizeSteps(test.steps) : {}),
           deviceProfile: { isMobile, viewport, deviceScaleFactor },
           runCount: test._count.runs,
           lastRunAt: latestRun?.startedAt ?? null,

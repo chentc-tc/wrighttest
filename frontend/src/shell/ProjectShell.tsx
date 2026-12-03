@@ -4,6 +4,7 @@ import axios from 'axios';
 import { Outlet, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, LoadingState } from '../design-system';
+import { useCatalog } from '../components/catalog';
 import { getProject } from '../api/client';
 import type { ProjectWorkspace } from '../types';
 import { useAppShell } from './ShellContext';
@@ -44,6 +45,7 @@ export default function ProjectShell() {
 function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const { setProject: setShellProject } = useAppShell();
+  const catalog = useCatalog(projectId);
   const [project, setProject] = useState<ProjectWorkspace | null>(null);
   const [loading, setLoading] = useState(true);
   const [issue, setIssue] = useState<ProjectLoadIssue | null>(null);
@@ -61,7 +63,7 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
     setLoading(true);
     setIssue(null);
     const removedChecks = new Set<string>();
-    const promise = getProject(projectId)
+    const promise = getProject(projectId, true)
       .then((nextProject) => setProject(withCheckOrder(
         withoutChecks(nextProject, removedChecks),
         projectLoadRef.current?.orderedCheckIds
@@ -133,7 +135,7 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
   }
 
   const outletContext: ProjectShellOutletContext = {
-    project,
+    project, catalog,
     reloadProject: loadProject,
     removeCheck: (testId) => {
       projectLoadRef.current?.removedChecks.add(testId);

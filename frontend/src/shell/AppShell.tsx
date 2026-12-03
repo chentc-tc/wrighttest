@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Drawer, Layout, Select, Tooltip, Typography } from 'antd';
 import {
   AppstoreOutlined,
@@ -10,8 +10,9 @@ import {
   RightOutlined,
   TranslationOutlined
 } from '@ant-design/icons';
-import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { LoadingState } from '../design-system';
 import { getProjects } from '../api/client';
 import appLogo from '../assets/wrighttest_logo.png';
 import UserMenu from '../components/UserMenu';
@@ -34,7 +35,7 @@ export default function AppShell() {
   const isProjectsPage = Boolean(useMatch('/projects'));
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [project, setProject] = useState<AppShellProject | null>(null);
+  const [activeProject, setProject] = useState<AppShellProject | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -65,6 +66,15 @@ export default function AppShell() {
     window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarCollapsed));
   }, [sidebarCollapsed]);
 
+  // Keep the navigation in place while the next route loads its project metadata.
+  const location = useLocation();
+  const editing = useMatch('/tests/:testId/edit');
+  const projectRoute = useMatch('/projects/:projectId/*');
+  const routeId = projectRoute?.params.projectId ?? (editing ? location.state?.fromProjectId : undefined);
+  const summary = routeId ? projects.find(item => item.id === routeId) : undefined;
+  const project = activeProject ?? (summary ? {
+    id: summary.id, name: summary.name, role: summary.currentUserRole ?? undefined
+  } : null);
   const projectOptions = projects;
 
   const visibleConfiguration = projectConfigurationNavigation.filter(
@@ -227,8 +237,10 @@ export default function AppShell() {
             </Link>
             <UserMenu tone="light" compact />
           </header>
-          <Content className="wt-app-shell__content">
-            <Outlet />
+          <Content className={location.pathname.endsWith('/checks') ? 'wt-app-shell__content wt-app-shell__content--checks' : 'wt-app-shell__content'}>
+            <Suspense fallback={<LoadingState rows={5} />}>
+              <Outlet />
+            </Suspense>
           </Content>
         </Layout>
       </Layout>

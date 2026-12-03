@@ -1,3 +1,4 @@
+import { SuitePicker } from '../components/catalog';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Input, Layout, Modal, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
@@ -26,7 +27,7 @@ export default function SuitesPage() {
   const { t, i18n } = useTranslation();
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
-  const { project } = useProjectShell();
+  const { project, catalog, reloadProject } = useProjectShell();
   const [suites, setSuites] = useState<Suite[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -77,7 +78,7 @@ export default function SuitesPage() {
   const openEdit = (suite: Suite) => {
     setEditingSuite(suite);
     setName(suite.name);
-    setSelectedTestIds(Array.isArray(suite.testIds) ? suite.testIds : []);
+    setSelectedTestIds(suite.executionConfig?.orderedTestIds ?? suite.testIds ?? []);
     setExecutionMode(suite.executionMode ?? 'INDEPENDENT');
     setMappings(suite.executionConfig?.mappings ?? []);
     setDataCaseIndexes(suite.executionConfig?.dataCaseIndexes ?? {});
@@ -256,29 +257,12 @@ export default function SuitesPage() {
 
           <div>
             <Text type="secondary">{t('suites.selectTests')}</Text>
-            <div style={{ marginTop: 8 }}>
-              <Checkbox.Group value={selectedTestIds} onChange={(values) => {
-                const selected = values as string[];
-                const ordered = [
-                  ...selectedTestIds.filter((id) => selected.includes(id)),
-                  ...selected.filter((id) => !selectedTestIds.includes(id))
-                ];
+            {modalOpen && <SuitePicker catalog={catalog} checks={projectTests} projectId={project.id} reload={reloadProject} selected={selectedTestIds}
+              onChange={ordered => {
                 setSelectedTestIds(ordered);
-                setMappings((current) => current.filter((mapping) => ordered.includes(mapping.sourceTestId) && ordered.includes(mapping.targetTestId)));
-                setDataCaseIndexes((current) => Object.fromEntries(Object.entries(current).filter(([id]) => ordered.includes(id))));
-              }}>
-                <Space direction="vertical" style={{ width: '100%' }}>
-                  {projectTests.map((test) => (
-                    <Checkbox key={test.id} value={test.id}>
-                      {test.name}
-                      <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
-                        {test.url}
-                      </Typography.Text>
-                    </Checkbox>
-                  ))}
-                </Space>
-              </Checkbox.Group>
-            </div>
+                setMappings(current => current.filter(mapping => ordered.includes(mapping.sourceTestId) && ordered.includes(mapping.targetTestId)));
+                setDataCaseIndexes(current => Object.fromEntries(Object.entries(current).filter(([id]) => ordered.includes(id))));
+              }} />}
           </div>
 
           <div>

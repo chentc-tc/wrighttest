@@ -292,6 +292,7 @@ export const TestDataSchema = z.array(TestDataCaseSchema)
   });
 
 export const CreateTestSchema = z.object({
+  moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200),
   url: urlOrTemplate,
   steps: z.array(StepSchema).default([]),
@@ -302,6 +303,7 @@ export const CreateTestSchema = z.object({
 });
 
 export const UpdateTestSchema = z.object({
+  moduleId: z.string().min(1).nullable().optional(),
   name: CreateTestSchema.shape.name.optional(),
   url: CreateTestSchema.shape.url.optional(),
   steps: z.array(StepSchema).optional(),

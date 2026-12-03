@@ -1,8 +1,10 @@
+import { AssignmentFields, blank, useCatalog, useLabel } from '../components/catalog';
+import { ErrorState, LoadingState } from '../design-system';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Breadcrumb, Button, Card, Checkbox, Col, Dropdown, Form, Input, Layout, Modal, Radio, Row, Select, Space, Tag, Typography, message, notification } from 'antd';
 import type { MenuProps } from 'antd';
 import { DownOutlined, DownloadOutlined, PlayCircleOutlined, StopOutlined, VideoCameraOutlined, WarningOutlined } from '@ant-design/icons';
-import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import desktopViewport from '../../../shared/desktop-viewport.json';
 import { api, createTest, getDatabaseConnections, getDevices, getEnvironments, getProject, getProjectVariables, getTest, startRecording, stopRecording, updateTest, validateTestSteps, runTestWithEnvironment, runAllEnabledTestCases, type ProjectVariable } from '../api/client';
@@ -231,6 +233,7 @@ function formatStepIssueSummary(step: Step, index: number, issue: StepIssue, t: 
 
 export default function TestEditorPage() {
   const { t } = useTranslation();
+  const l = useLabel();
   const defaultDeviceLabel = `${t('editor.desktop')} ${desktopViewport.width} × ${desktopViewport.height}`;
   const { isSystemAdmin } = useAuth();
   const { projectId, testId } = useParams<{ projectId?: string; testId?: string }>();
@@ -265,6 +268,7 @@ export default function TestEditorPage() {
   const [currentProjectRole, setCurrentProjectRole] = useState<'OWNER' | 'EDITOR' | 'VIEWER' | null>(null);
   const [stepIssues, setStepIssues] = useState<Array<StepIssue | undefined>>([]);
   const [firstInvalidStepIndex, setFirstInvalidStepIndex] = useState<number | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [initialSnapshotReady, setInitialSnapshotReady] = useState(false);
   const [useTestData, setUseTestData] = useState(false);
   const [editableTestData, setEditableTestData] = useState<EditableTestDataCase[]>([]);
@@ -277,18 +281,28 @@ export default function TestEditorPage() {
   const isEdit = Boolean(testId);
   const isReadOnly = !isSystemAdmin && currentProjectRole !== 'OWNER' && currentProjectRole !== 'EDITOR';
   const checkName = Form.useWatch('name', form);
+  const catalog = useCatalog(currentProjectId);
+  const location = useLocation();
+  const [classification, setClassification] = useState(blank);
+  const manual = useRef(false);
+  useEffect(() => {
+    if (testId || manual.current) return;
+    const active = catalog.folders.get(location.state?.moduleId);
+    setClassification({ moduleId: active?.id ?? null });
+  }, [testId, catalog, location.state]);
   const selectedUrl = Form.useWatch('url', form);
   const selectedDevice = Form.useWatch('device', form);
   const noVncBaseUrl = NOVNC_URL.replace(/\/$/, '');
   const noVncWebsocketPath = resolveNoVncWebsocketPath(NOVNC_URL);
 
   useEffect(() => {
+    setLoadFailed(false);
     initialSnapshotRef.current = '';
     setInitialSnapshotReady(false);
 
     if (projectId) {
       setCurrentProjectId(projectId);
-      void getProject(projectId)
+      void getProject(projectId, true)
         .then((project) => {
           setProjectName(project.name);
           setCurrentProjectRole(project.currentUserRole ?? null);
@@ -318,7 +332,10 @@ export default function TestEditorPage() {
       return;
     }
 
+    let cancelled = false;
     void getTest(testId).then((test) => {
+      if (cancelled) return;
+      setClassification({ moduleId:test.moduleId ?? null });
       form.setFieldsValue({ name: test.name, url: test.url, device: test.device ?? undefined });
       stepsRef.current = test.steps.length > 0 ? test.steps : [{ action: 'goto', value: '' }];
       const existingTestData = normalizeTestData(test);
@@ -330,20 +347,24 @@ export default function TestEditorPage() {
       setCurrentProjectId(test.projectId);
       setSelectedRecordingEnvironmentId(test.environmentId ?? undefined);
       setUseProjectAuthentication(test.useProjectAuthentication ?? true);
-      void getProject(test.projectId)
+      void getProject(test.projectId, true)
         .then((project) => {
+          if (cancelled) return;
           setProjectName(project.name);
           setCurrentProjectRole(project.currentUserRole ?? null);
         })
         .catch(() => {
-          setCurrentProjectRole(null);
+          if (!cancelled) setLoadFailed(true);
         });
       setValidationTraceViewerUrl(undefined);
       setValidationFeedback(null);
       setStepIssues([]);
       setFirstInvalidStepIndex(null);
       setInitialSnapshotReady(true);
+    }).catch(() => {
+      if (!cancelled) setLoadFailed(true);
     });
+    return () => { cancelled = true; };
   }, [form, projectId, testId]);
 
   useEffect(() => {
@@ -462,6 +483,7 @@ export default function TestEditorPage() {
     try {
       const payload = {
         ...values,
+        ...classification,
         device: normalizeDeviceForPayload(values.device),
         environmentId: selectedRecordingEnvironmentId ?? null,
         useProjectAuthentication,
@@ -918,6 +940,7 @@ export default function TestEditorPage() {
         writeSelectedDataCaseIndex(saved.id, selectedDataCaseIndex);
         initialSnapshotRef.current = JSON.stringify({
           name: saved.name,
+          moduleId: saved.moduleId ?? null,
           url: saved.url,
           device: saved.device ?? null,
           environmentId: saved.environmentId ?? null,
@@ -928,9 +951,9 @@ export default function TestEditorPage() {
         });
         setValidationFeedback({
           type: 'success',
-          text: isEdit ? 'Check updated successfully.' : 'Check created successfully.'
+          text: isEdit ? l('检查项已更新。', 'Check updated successfully.') : l('检查项已创建。', 'Check created successfully.')
         });
-        message.success(isEdit ? 'Check updated' : 'Check created');
+        message.success(isEdit ? l('检查项已更新', 'Check updated') : l('检查项已创建', 'Check created'));
         if (nextProjectId) {
           navigate(`/projects/${nextProjectId}`);
         } else {
@@ -951,6 +974,7 @@ export default function TestEditorPage() {
       writeSelectedDataCaseIndex(saved.id, selectedDataCaseIndex);
       initialSnapshotRef.current = JSON.stringify({
         name: saved.name,
+        moduleId: saved.moduleId ?? null,
         url: saved.url,
         device: saved.device ?? null,
         environmentId: saved.environmentId ?? null,
@@ -961,16 +985,20 @@ export default function TestEditorPage() {
       });
       setValidationFeedback({
         type: 'success',
-        text: isEdit ? 'Check updated successfully.' : 'Check created successfully.'
+        text: isEdit ? l('检查项已更新。', 'Check updated successfully.') : l('检查项已创建。', 'Check created successfully.')
       });
-      message.success(isEdit ? 'Check updated' : 'Check created');
+      message.success(isEdit ? l('检查项已更新', 'Check updated') : l('检查项已创建', 'Check created'));
       if (nextProjectId) {
         navigate(`/projects/${nextProjectId}`);
       } else {
         navigate('/projects');
       }
     } catch (error) {
-      const saveError = getSaveErrorMessage(error);
+      const reason = getSaveErrorMessage(error);
+      const saveError = reason === 'Invalid module'
+        ? l('所选模块已变更，请重新选择。', reason)
+        : reason === 'Fix the highlighted fields before saving.'
+          ? l('请先修改标红的字段，再保存。', reason) : reason;
       setValidationFeedback({ type: 'error', text: saveError });
       message.error(saveError);
     }
@@ -1040,6 +1068,7 @@ export default function TestEditorPage() {
     () =>
       JSON.stringify({
         name: checkName ?? '',
+        ...classification,
         url: selectedUrl ?? '',
         device: normalizeDeviceForPayload(selectedDevice),
         environmentId: selectedRecordingEnvironmentId ?? null,
@@ -1048,7 +1077,7 @@ export default function TestEditorPage() {
         selectedDataCaseIndex: selectedDataCaseIndex ?? null,
         steps
       }),
-    [checkName, selectedUrl, selectedDevice, selectedRecordingEnvironmentId, useProjectAuthentication, currentApiTestData, selectedDataCaseIndex, steps]
+    [checkName, classification, selectedUrl, selectedDevice, selectedRecordingEnvironmentId, useProjectAuthentication, currentApiTestData, selectedDataCaseIndex, steps]
   );
 
   const dataCaseOptions = useMemo(
@@ -1120,6 +1149,7 @@ export default function TestEditorPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
 
+  const loadingCheck = isEdit && (!initialSnapshotReady || !projectName || (!catalog.ready && !catalog.failed));
   const validationTraceUrl = validationTraceViewerUrl;
   const projectRouteId = currentProjectId ?? projectId;
   const projectLink = projectRouteId ? `/projects/${projectRouteId}/checks` : '/projects';
@@ -1142,7 +1172,9 @@ export default function TestEditorPage() {
     <Layout className="wt-test-editor-page" style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #ffffff 100%)' }}>
       {confirmModalContextHolder}
       <AppHeader actions={[<UserMenu key="menu" />]} />
-      <Content className="wt-test-editor-page__content">
+      {loadFailed ? <ErrorState title={t('projectShell.loadFailed')} retryLabel={t('common.tryAgain')}
+        onRetry={() => window.location.reload()} /> : loadingCheck && <LoadingState rows={5} />}
+      <Content className="wt-test-editor-page__content" style={{display: loadingCheck || loadFailed ? 'none' : undefined}}>
         <Row gutter={[24, 24]}>
           <Col span={24}>
             <Card style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}>
@@ -1271,6 +1303,10 @@ export default function TestEditorPage() {
                         disabled={isReadOnly}
                       />
                     </Form.Item>
+                  </Col>
+                  <Col span={24}>
+                    <AssignmentFields catalog={catalog} disabled={isReadOnly} value={classification}
+                      onChange={value => { manual.current = true; setClassification(value); }} />
                   </Col>
                   <Col xs={24} lg={currentApiTestData.length > 0 ? 12 : 24}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>

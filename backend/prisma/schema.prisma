@@ -13,6 +13,7 @@ model Project {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   tests               Test[]
+  modules             CheckModule[]
   environments        Environment[]
   channels            NotificationChannel[]
   suites              Suite[]
@@ -64,7 +65,22 @@ model LanguagePack {
   updatedAt    DateTime @updatedAt
 }
 
+model CheckModule {
+  id          String        @id @default(cuid())
+  projectId   String
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  parentId    String?
+  parent      CheckModule?  @relation("Hierarchy", fields: [parentId], references: [id], onDelete: NoAction)
+  children    CheckModule[] @relation("Hierarchy")
+  tests       Test[]
+
+  @@unique([projectId, parentId, name])
+}
+
 model Test {
+  moduleId                 String?
+  module                   CheckModule?       @relation(fields: [moduleId], references: [id], onDelete: NoAction)
   id                       String             @id @default(cuid())
   name                     String
   url                      String
@@ -84,6 +100,7 @@ model Test {
   schedules                Schedule[]
   authProfiles             ProjectAuthState[] @relation("AuthCheck")
 
+  @@index([projectId, moduleId])
   @@index([projectId, sortOrder, createdAt, id])
 }
 

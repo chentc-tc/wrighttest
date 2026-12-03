@@ -134,6 +134,10 @@ export interface ProjectCheckLatestRun {
 }
 
 export interface ProjectCheck extends Test {
+  stepCount?: number;
+  stepVariables?: string[];
+  hasVariables?: boolean;
+  hasAssertion?: boolean;
   deviceProfile?: {
     isMobile: boolean;
     viewport?: { width: number; height: number } | null;
@@ -448,6 +452,7 @@ export interface ScheduleHistoryResponse {
 }
 
 export interface Test {
+  moduleId?: string | null;
   id: string;
   name: string;
   url: string;

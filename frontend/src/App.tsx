@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { ConfigProvider, Spin } from 'antd';
 import enUS from 'antd/locale/en_US';
 import ruRU from 'antd/locale/ru_RU';
+import zhCN from 'antd/locale/zh_CN';
 import { useTranslation } from 'react-i18next';
 import { ErrorState, wrightTestTheme } from './design-system';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -53,7 +54,8 @@ export default function App() {
 
 function LocalizedRoutes() {
   const { i18n } = useTranslation();
-  const antLocale = i18n.resolvedLanguage?.toLowerCase().startsWith('ru') ? ruRU : enUS;
+  const language = i18n.language?.toLowerCase().split('-')[0];
+  const antLocale = language === 'zh' ? zhCN : language === 'ru' ? ruRU : enUS;
 
   useEffect(() => {
     let loaded = false;

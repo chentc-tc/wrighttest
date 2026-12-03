@@ -52,6 +52,7 @@ const TestDataSchema = z.array(z.object({
 })).max(100);
 
 const CheckFields = {
+  moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200),
   url: z.string().min(1),
   steps: z.array(StepSchema),
@@ -62,6 +63,7 @@ const CheckFields = {
 };
 
 const UpdateCheckFields = {
+  moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200).optional(),
   url: z.string().min(1).optional(),
   steps: z.array(StepSchema).optional(),
@@ -126,6 +128,7 @@ function checkView(check: Record<string, unknown>) {
   return {
     id: check.id,
     projectId: check.projectId,
+    moduleId: check.moduleId,
     name: check.name,
     url: check.url,
     device: check.device,
@@ -351,6 +354,26 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     catch (error) { return fail(error); }
   });
 
+  server.registerTool('list_check_catalog', {
+    annotations: { readOnlyHint: true },
+    description: 'List project modules. Use moduleId when creating or editing checks.',
+    inputSchema: { projectId: z.string().min(1) }
+  }, async ({ projectId }) => {
+    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/catalog')); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('create_check_module', {
+    description: 'Create one module. Look up list_check_catalog first and reuse existing modules. Omit parentId for a root module.',
+    inputSchema: { projectId: z.string().min(1), parentId: z.string().min(1).nullable().optional(), name: z.string().trim().min(1).max(200) }
+  }, async ({ projectId, parentId, name }) => {
+    try {
+      return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/catalog/modules', {
+        method: 'POST', body: jsonBody({ name, parentId: parentId ?? null })
+      }));
+    } catch (error) { return fail(error); }
+  });
+
   server.registerTool('list_checks', {
     annotations: { readOnlyHint: true },
     description: `List checks in a project. Requires ${READ_ROLES}.`,
@@ -358,7 +381,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   }, async ({ projectId }) => {
     try {
       const checks = await api.request<Record<string, unknown>[]>(`/projects/${encodeURIComponent(projectId)}/tests`);
-      return result(checks.map((check) => ({ id: check.id, projectId: check.projectId, name: check.name, url: check.url, device: check.device, environmentId: check.environmentId, stepsCount: Array.isArray(check.steps) ? check.steps.length : 0, runCount: check._count && typeof check._count === 'object' ? (check._count as Record<string, unknown>).runs : undefined })));
+      return result(checks.map((check) => ({ id: check.id, projectId: check.projectId, moduleId: check.moduleId, name: check.name, url: check.url, device: check.device, environmentId: check.environmentId, stepsCount: Array.isArray(check.steps) ? check.steps.length : 0, runCount: check._count && typeof check._count === 'object' ? (check._count as Record<string, unknown>).runs : undefined })));
     } catch (error) { return fail(error); }
   });
 

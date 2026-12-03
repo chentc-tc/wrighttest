@@ -21,6 +21,7 @@ import { suiteRoutes } from './routes/suites';
 import { runRoutes } from './routes/runs';
 import { projectRoutes } from './routes/projects';
 import { webhookRoutes } from './routes/webhooks';
+import { catalogRoutes } from './routes/catalog';
 import { testRoutes } from './routes/tests';
 import { projectAuthRoutes } from './routes/project-auth';
 import { databaseConnectionRoutes } from './routes/database-connections';
@@ -212,6 +213,7 @@ async function start() {
   await fastify.register(suiteRoutes);
   await fastify.register(scheduleRoutes);
   await fastify.register(testRoutes);
+  await fastify.register(catalogRoutes);
   await fastify.register(projectAuthRoutes);
   await fastify.register(runRoutes);
   await fastify.register(webhookRoutes);

@@ -220,6 +220,7 @@
 .wt-app-shell__main { min-width: 0; margin-left: var(--wt-sidebar-width); background: transparent; }
 .wt-app-shell--collapsed .wt-app-shell__main { margin-left: 72px; }
 .wt-app-shell__content { width: 100%; min-width: 0; max-width: var(--wt-content-max-width); margin: 0 auto; padding: var(--wt-page-padding); }
+.wt-app-shell__content.wt-app-shell__content--checks { max-width: none; }
 .wt-app-shell__content > .ant-layout { min-height: auto !important; background: transparent !important; }
 .wt-app-shell__content > .ant-layout > .ant-layout-content { max-width: none !important; padding: 0 !important; }
 .wt-app-shell__mobile-header { display: none; }

@@ -30,10 +30,10 @@ async function connectedClient(fetchImpl: typeof fetch) {
 test('MCP initializes and lists project, browser, and safe database metadata tools', async () => {
   const { client, server } = await connectedClient(async () => new Response('[]', { status: 200 }));
   const listed = await client.listTools();
-  assert.equal(listed.tools.length, 32);
+  assert.equal(listed.tools.length, 34);
   assert.deepEqual(new Set(listed.tools.map((tool) => tool.name)), new Set([
     'list_projects', 'get_project', 'create_project', 'update_project',
-    'list_checks', 'get_check', 'create_check', 'update_check',
+    'list_check_catalog', 'create_check_module', 'list_checks', 'get_check', 'create_check', 'update_check',
     'list_suites', 'create_suite', 'add_check_to_suite',
     'run_check', 'run_suite', 'get_suite_run', 'cancel_suite_run', 'get_run_status', 'get_run_results',
     'browser_start', 'browser_navigate', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_select', 'browser_screenshot', 'browser_wait', 'browser_close',
@@ -42,6 +42,25 @@ test('MCP initializes and lists project, browser, and safe database metadata too
   ]));
   await client.close();
   await server.close();
+});
+
+test('agents create individual modules without changing checks or suites', async () => {
+  const calls: unknown[] = [];
+  const { client, server } = await connectedClient(async (input, init) => {
+    calls.push([new URL(String(input)).pathname, init?.method, JSON.parse(String(init?.body))]);
+    return Response.json({ id: 'new' });
+  });
+  try {
+    await client.callTool({ name: 'create_check_module', arguments: { projectId: 'p', name: 'Desk' } });
+    await client.callTool({ name: 'create_check_module', arguments: { projectId: 'p', name: 'Notes', parentId: 'new' } });
+    assert.deepEqual(calls, [
+      ['/projects/p/catalog/modules', 'POST', { name: 'Desk', parentId: null }],
+      ['/projects/p/catalog/modules', 'POST', { name: 'Notes', parentId: 'new' }],
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test('browser MCP calls are forwarded to the authenticated backend and preserve actual action records', async () => {

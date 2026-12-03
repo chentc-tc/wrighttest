@@ -1,3 +1,5 @@
+import { CheckDirectory } from '../components/CheckDirectory';
+import { selectionKey } from '../components/catalog';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -45,6 +47,7 @@ import type { TFunction } from 'i18next';
 import {
   api,
   createTest,
+  getTest,
   createChannel,
   createEnvironment,
   createSchedule,
@@ -315,7 +318,7 @@ function extractVariableNames(value: string | null | undefined) {
 }
 
 function collectCheckVariables(check: ProjectCheck) {
-  const names = new Set<string>();
+  const names = new Set<string>(check.stepVariables);
   extractVariableNames(check.url).forEach((name) => names.add(name));
   check.steps.forEach((step) => {
     extractVariableNames(step.selector).forEach((name) => names.add(name));
@@ -426,7 +429,7 @@ function usesVariables(value?: string | null) {
 
 function testUsesVariables(test?: ProjectCheck | null) {
   if (!test) return false;
-  if (usesVariables(test.url)) return true;
+  if (test.hasVariables || usesVariables(test.url)) return true;
   return test.steps.some((step) => usesVariables(step.selector) || usesVariables(step.value) || usesVariables(step.expected));
 }
 
@@ -473,7 +476,7 @@ function formatScheduleSummary(check: ProjectCheck, schedules: Schedule[] = []) 
 }
 
 function renderCheckCell(check: ProjectCheck, navigateToCheck: (id: string) => void) {
-  const metadata: string[] = [check.url, `${check.steps.length} steps`, `${check.runCount} runs`].filter(Boolean);
+  const metadata: string[] = [check.url, `${check.stepCount ?? check.steps.length} steps`, `${check.runCount} runs`].filter(Boolean);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
@@ -624,7 +627,7 @@ export default function ProjectPage() {
   });
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const [projectDescription, setProjectDescription] = useState('');
-  const [savedProjectDescription, setSavedProjectDescription] = useState('');
+  const [savedProjectDescription, setSavedProjectDescription] = useState(() => readProjectSettingsDraft(shellProject.id)?.description?.trim() ?? '');
   const [projectDefaultEnvironmentId, setProjectDefaultEnvironmentId] = useState<string | undefined>(undefined);
   const [projectDefaultDevice, setProjectDefaultDevice] = useState<string>(DEFAULT_DEVICE_OPTIONS[0]);
   const [projectNameError, setProjectNameError] = useState<string | null>(null);
@@ -653,8 +656,7 @@ export default function ProjectPage() {
 
   const summary = project?.summary;
   const hasRunHistory = Boolean(summary?.lastRunAt || summary?.totalRuns30d);
-  const hasChecks = projectChecks.length > 0;
-  const currentUserRole = project?.currentUserRole;
+  const currentUserRole = shellProject.currentUserRole;
   const isViewer = currentUserRole === 'VIEWER';
   const isEditor = currentUserRole === 'EDITOR';
   const isOwner = currentUserRole === 'OWNER';
@@ -714,7 +716,6 @@ export default function ProjectPage() {
   useEffect(() => {
     settingsHydratedRef.current = false;
     setProjectDescription('');
-    setSavedProjectDescription('');
     setProjectDefaultEnvironmentId(undefined);
     setProjectDefaultDevice(DEFAULT_DEVICE_OPTIONS[0]);
     setProjectNameError(null);
@@ -770,7 +771,7 @@ export default function ProjectPage() {
     [authCheckId, projectChecks]
   );
   const selectedAuthCheckHasAssertions = Boolean(
-    selectedAuthCheck?.steps.some((step) => step.action.startsWith('assert'))
+    selectedAuthCheck?.hasAssertion ?? selectedAuthCheck?.steps.some((step) => step.action.startsWith('assert'))
   );
   const authDraftIsSaved = Boolean(
     selectedAuthProfile &&
@@ -1321,7 +1322,7 @@ export default function ProjectPage() {
   const duplicateCheckName = (name: string) => `${name} Copy`;
 
   const openCheck = (testId: string) => {
-    navigate(`/tests/${testId}/edit`);
+    navigate(`/tests/${testId}/edit`, { state: { fromProjectId: shellProject.id } });
   };
 
   const handleRunCheck = async (testId: string, event?: MouseEvent) => {
@@ -1415,7 +1416,8 @@ export default function ProjectPage() {
         name: `${check.name} Copy`,
         url: check.url,
         device: check.device ?? undefined,
-        steps: check.steps
+        moduleId: check.moduleId,
+        steps: (await getTest(check.id)).steps
       });
       message.success(t('project.checkDuplicated'));
       navigate(`/tests/${created.id}/edit`);
@@ -1814,7 +1816,7 @@ export default function ProjectPage() {
       case 'checks':
         return (
           <Space wrap>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`/projects/${projectId}/tests/new`)}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate(`/projects/${projectId}/tests/new`, { state: { moduleId: localStorage.getItem(selectionKey(shellProject.id)) } })}>
               {t('project.newCheck')}
             </Button>
             <Upload
@@ -1828,7 +1830,7 @@ export default function ProjectPage() {
             >
               <Button icon={<UploadOutlined />} loading={importing}>{t('project.importSpec')}</Button>
             </Upload>
-            <Button icon={<PlayCircleOutlined />} onClick={openRunSuiteModal}>{t('project.runSuite')}</Button>
+            <Button icon={<PlayCircleOutlined />} disabled={loading} onClick={openRunSuiteModal}>{t('project.runSuite')}</Button>
           </Space>
         );
       case 'runs':
@@ -1865,20 +1867,20 @@ export default function ProjectPage() {
     }
   })();
 
-  const checkColumns = [
+  const checkColumns = (rows: ProjectCheck[]) => [
     ...(canWriteProject ? [{
       key: 'checkOrder',
       width: 44,
       className: 'wt-check-order-cell',
-      render: (_: unknown, row: ProjectCheck, index: number) => (
+      render: (_: unknown, row: ProjectCheck) => (
         <OrderDragHandle
           label={t('project.moveCheck', { name: row.name })}
           help={t('project.checkOrderHelp')}
           layout={CHECK_ORDER_LAYOUT}
-          disabled={savingCheckOrder || projectChecks.length < 2}
+          disabled={savingCheckOrder || rows.length < 2}
           onMove={(target) => handleMoveCheck(row.id, target)}
           onMoveByStep={async (direction) => {
-            const adjacent = projectChecks[index + direction];
+            const adjacent = rows[rows.findIndex(item => item.id === row.id) + direction];
             if (adjacent) {
               await handleMoveCheck(row.id, {
                 targetId: adjacent.id,
@@ -1897,6 +1899,7 @@ export default function ProjectPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, alignItems: 'stretch' }}>
           <Link
             to={`/tests/${row.id}/edit`}
+            state={{ fromProjectId: shellProject.id }}
             onClick={(event) => event.stopPropagation()}
             style={{
               display: 'block',
@@ -1913,7 +1916,7 @@ export default function ProjectPage() {
             type="secondary"
             style={{ fontSize: 12, lineHeight: 1.4, whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}
           >
-            {row.url} · {t('project.stepCount', { count: row.steps.length })} · {t('project.runCount', { count: row.runCount })}
+            {row.url} · {t('project.stepCount', { count: row.stepCount ?? row.steps.length })} · {t('project.runCount', { count: row.runCount })}
           </Text>
         </div>
       )
@@ -2227,31 +2230,8 @@ export default function ProjectPage() {
               <Card
                 style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
               >
-                {loading ? (
-                  <Table
-                    dataSource={[]}
-                    columns={checkColumns as never}
-                    loading
-                    pagination={false}
-                    rowKey="id"
-                  />
-                ) : hasChecks ? (
-                  <Table<ProjectCheck>
-                    className="wt-project-checks-table"
-                    dataSource={projectChecks}
-                    rowKey="id"
-                    pagination={false}
-                    rowClassName={() => 'clickable-row'}
-                    onRow={(row) => ({ onClick: () => openCheck(row.id) })}
-                    columns={checkColumns as never}
-                  />
-                ) : (
-                  <EmptyState
-                    className="wt-empty-state--contained"
-                    title={t('project.noBrowserChecks')}
-                    description={t('project.noBrowserChecksDescription')}
-                  />
-                )}
+                <CheckDirectory key={shellProject.id} projectId={shellProject.id} checks={projectChecks}
+                  writable={canWriteProject} reload={reloadProject} open={openCheck} columns={rows => checkColumns(rows) as never} />
               </Card>
             </Col>
           )}

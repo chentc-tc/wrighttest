@@ -22,6 +22,7 @@
 - **Environments, variables, and authentication** - combine typed project, environment, test-data, run-input, and runtime values; optionally reuse encrypted Playwright storage state per environment
 - **Database checks** - connect PostgreSQL, MySQL, or Supabase PostgreSQL databases; run bounded, parameterized SQL steps and verify results inside existing Checks and Suites ([setup and limits](./docs/database-testing.md))
 - **Data-driven checks** - define named scenario cases, run one selected case, or queue all enabled cases as a batch
+- **Check catalog** - browse project modules, search by check name or ZenTao number, and select checks from the same tree when editing a suite
 - **Suites and schedules** - group checks; run independently or sequentially with explicit variable handoff; schedule checks and suites with cron
 - **Run results** - inspect step-level outcomes, screenshots, and Playwright traces in the built-in trace viewer
 - **Notifications** - Telegram and Slack alerts for failed runs
@@ -323,6 +324,14 @@ Current screenshots are captured from the running application at a consistent 14
 </p>
 <p align="center"><em>Manage the instance interface language and language packs.</em></p>
 
+## Organizing checks
+
+Use **Checks → New module** for a root module. In either the create or edit dialog, choose an existing parent, leave the field empty, or type a name and select **Create parent** from the dropdown. The path preview shows where both modules will be saved together. The menu on each module lets you add a child, rename or move that module, or delete it. Move checks out of the module and its descendants first. Empty submodules move up one level when their parent is deleted. Duplicate names receive a numeric suffix. Use **Move selected** to assign checks in bulk.
+
+The suite picker reads the same directory. Checking a module selects its current matching checks, including descendants. With an active search, bulk selection affects only matches. New checks stay unchecked until you select and save them. Moving checks leaves saved suite membership and execution order intact.
+
+MCP clients should inspect `list_check_catalog` first. Create missing modules individually with `create_check_module`. Use the case document as a reference to create checks manually. Pass `moduleId` to `create_check` or `update_check`, or set it to null to remove the classification.
+
 ## 🧪 Data-driven Checks
 
 WrightTest separates checks from test cases:
@@ -389,7 +398,7 @@ The built-in English and Russian catalogs are checked by `npm run i18n:check`. E
 
 WrightTest supports local stdio and an optional Streamable HTTP `/mcp` service. Both use personal API tokens and the same backend API, project roles, and isolated browser sessions. Teams can deploy one HTTPS endpoint for MCP clients that support Bearer token authentication.
 
-See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 32 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
+See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 34 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
 
 ## 🖥 Devices
 

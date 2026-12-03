@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { assignment } from '../services/check-catalog';
 import prisma from '../prisma';
 import { CreateTestSchema, StepSchema, UpdateTestSchema } from '../schemas/test.schema';
 import { runValidationInSubprocess } from '../services/validation-runner';
@@ -143,6 +144,7 @@ export async function testRoutes(fastify: FastifyInstance) {
     const test = await prisma.test.create({
       data: {
         ...result.data,
+        ...await assignment(req.params.projectId, result.data),
         testData: result.data.testData as Prisma.InputJsonValue,
         device: normalizeDevice(result.data.device),
         environmentId: normalizeEnvironmentId(result.data.environmentId),
@@ -175,6 +177,7 @@ export async function testRoutes(fastify: FastifyInstance) {
         where: { id: req.params.id },
         data: {
           ...result.data,
+          ...await assignment(existingTest.projectId, result.data),
           ...(result.data.testData ? { testData: result.data.testData as Prisma.InputJsonValue } : {}),
           device: normalizeDevice(result.data.device),
           environmentId: normalizeEnvironmentId(result.data.environmentId)

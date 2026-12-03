@@ -1,6 +1,6 @@
 # WrightTest MCP Server
 
-WrightTest provides a local **stdio** server and an optional remote **Streamable HTTP** service at `/mcp`. Both expose the same 32 tools and delegate tool calls to the authenticated WrightTest API, where project roles and check execution are enforced.
+WrightTest provides a local **stdio** server and an optional remote **Streamable HTTP** service at `/mcp`. Both expose the same 34 tools and delegate tool calls to the authenticated WrightTest API, where project roles and check execution are enforced.
 
 ## Connect a team over HTTPS
 
@@ -36,6 +36,8 @@ After connecting, ask the Agent to call `list_projects` and `list_checks` for a 
 | `create_project_variable` | `POST /projects/:projectId/variables` | Owner, Editor for non-secret values; Owner for secret values |
 | `update_project_variable` | `PATCH /variables/:id` | Owner, Editor for non-secret values; Owner for secret values |
 | `delete_project_variable` | `DELETE /variables/:id` | Owner, Editor for non-secret values; Owner for secret values |
+| `list_check_catalog` | `GET /projects/:projectId/catalog` | Owner, Editor, Viewer |
+| `create_check_module` | `POST /projects/:projectId/catalog/modules` | Owner, Editor |
 | `list_checks` | `GET /projects/:projectId/tests` | Owner, Editor, Viewer |
 | `get_check` | `GET /tests/:id` | Owner, Editor, Viewer |
 | `create_check` | `POST /projects/:projectId/tests` | Owner, Editor |
@@ -97,7 +99,7 @@ WRIGHTTEST_URL = "http://localhost:3000"
 WRIGHTTEST_NODE_PATH = "/absolute/path/to/node-20-or-newer/bin/node"
 ```
 
-Store the token once in macOS Keychain with service `wrighttest-mcp` and account equal to the macOS user name. `WRIGHTTEST_NODE_PATH` is needed when Codex is launched from a desktop app that does not inherit the shell's Node.js PATH. Restart/reload Codex or run a new Codex CLI session after changing MCP configuration, then confirm the `wrighttest` server exposes 32 tools.
+Store the token once in macOS Keychain with service `wrighttest-mcp` and account equal to the macOS user name. `WRIGHTTEST_NODE_PATH` is needed when Codex is launched from a desktop app that does not inherit the shell's Node.js PATH. Restart/reload Codex or run a new Codex CLI session after changing MCP configuration, then confirm the `wrighttest` server exposes 34 tools.
 
 ## Connect Claude Desktop
 
@@ -134,6 +136,7 @@ The registered tools are:
 
 - Projects: `list_projects`, `get_project`, `create_project`, `update_project`.
 - Project variables: `list_project_variables`, `create_project_variable`, `update_project_variable`, `delete_project_variable`.
+- Inspect the project hierarchy with `list_check_catalog`. Create missing modules individually with `create_check_module`, passing the parent ID as `parentId` for children. Set `moduleId` on checks created from the case document. This leaves suite membership unchanged.
 - Checks: `list_checks`, `get_check`, `create_check`, `update_check`.
 - Suites and Suite Runs: `list_suites`, `create_suite`, `add_check_to_suite`, `run_suite`, `get_suite_run`, `cancel_suite_run`.
 - Individual runs: `run_check`, `get_run_status`, `get_run_results`.
