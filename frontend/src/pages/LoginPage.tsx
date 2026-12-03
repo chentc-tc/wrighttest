@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Form, Input, Typography } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import appLogo from '../assets/wrighttest_logo.png';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,9 @@ export default function LoginPage() {
   const { t } = useTranslation();
   const { login, token, ready } = useAuth();
   const navigate = useNavigate();
+  const returnPath = useLocation().state?.artifactReturn;
+  const destination = typeof returnPath === 'string' && /^\/runs\/[\w-]+\/artifacts\/(viewer|download|screenshot\/\d+)$/.test(returnPath)
+    ? returnPath : '/dashboard';
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +23,7 @@ export default function LoginPage() {
   }
 
   if (token) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   const buildDateLabel = formatBuildDate(APP_BUILD_DATE);
@@ -30,7 +33,7 @@ export default function LoginPage() {
     setError('');
     try {
       await login(values.email, values.password);
-      navigate('/dashboard');
+      navigate(destination, { replace: destination !== '/dashboard' });
     } catch {
       setError(t('auth.invalidCredentials'));
     } finally {

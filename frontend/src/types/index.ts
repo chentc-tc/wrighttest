@@ -472,11 +472,13 @@ export interface TestRun {
   variableSnapshot?: Array<{ name: string; source: string; type: string; secret: boolean; value?: unknown }>;
   trace?: {
     available: boolean;
+    state?: 'pending' | 'recording' | 'available' | 'unavailable';
     downloadUrl?: string;
     viewerUrl?: string;
     reason?: string;
   };
   screenshots: string[];
+  screenshotIndices?: number[];
   currentStep?: number | null;
   totalSteps?: number | null;
   testId: string;
@@ -488,6 +490,7 @@ export interface TestRun {
     status: 'passed' | 'failed';
     durationMs: number;
     screenshot?: string | null;
+    screenshotError?: string;
     error?: string | null;
     generated?: { variableName: string; generator: string; secret: boolean; value?: string | number | boolean };
     captured?: { variableName: string; source: string; type: string; secret: boolean; createdByStep: number; value?: string | number | boolean | null | Record<string, unknown> | unknown[] };

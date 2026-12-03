@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { ConfigProvider, Spin } from 'antd';
 import enUS from 'antd/locale/en_US';
@@ -19,6 +19,7 @@ const ScheduleHistoryPage = lazy(() => import('./pages/ScheduleHistoryPage'));
 const SuitesPage = lazy(() => import('./pages/SuitesPage'));
 const TestEditorPage = lazy(() => import('./pages/TestEditorPage'));
 const RunResultPage = lazy(() => import('./pages/RunResultPage'));
+const RunArtifactPage = lazy(() => import('./pages/RunArtifactPage'));
 const RunBatchResultPage = lazy(() => import('./pages/RunBatchResultPage'));
 const NotFoundPage = lazy(() => import('./shell/NotFoundPage'));
 const InstanceLanguagePage = lazy(() => import('./pages/InstanceLanguagePage'));
@@ -28,9 +29,10 @@ const SuiteRunResultPage = lazy(() => import('./pages/SuiteRunResultPage'));
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { token, ready } = useAuth();
+  const location = useLocation();
 
   if (!ready) return null;
-  if (!token) return <Navigate to="/login" replace />;
+  if (!token) return <Navigate to="/login" replace state={{ artifactReturn: location.pathname }} />;
   return <>{children}</>;
 }
 
@@ -91,6 +93,7 @@ function SessionRoutes() {
     <Suspense fallback={<Spin fullscreen />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/runs/:runId/artifacts/:kind/:index?" element={<ProtectedRoute><RunArtifactPage /></ProtectedRoute>} />
         <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />

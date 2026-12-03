@@ -17,7 +17,8 @@ export async function resolveArtifactPath(root: string, filename: string) {
   }
 
   const stat = await fs.stat(realFile);
-  if (!stat.isFile()) throw new Error('Artifact is not a file');
+  if (!stat.isFile() || stat.size === 0) throw new Error('Artifact is empty or not a file');
+  await fs.access(realFile, constants.R_OK);
   return { path: realFile, size: stat.size };
 }
 

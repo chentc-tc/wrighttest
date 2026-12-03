@@ -120,7 +120,7 @@ The registered tools are:
 
 Tool arguments are validated before API calls. `run_check` and `run_suite` only enqueue work and return run IDs; use status/result tools in later calls rather than holding a tool request open while Playwright runs.
 
-Run results contain status, duration, step outcomes and sanitized error messages, plus available screenshot/trace links. Environment values and authentication state are excluded. The same backend authorization applies to every call; a Viewer can inspect data but cannot change checks/suites or start runs.
+Run results contain status, duration, step outcomes, sanitized errors and links to available screenshots and traces. Browser `openUrl` and `downloadPageUrl` links use the signed-in project member's session to obtain a fresh ticket. Programmatic clients can call `get_run_results` for fresh five-minute file links. The metadata excludes environment values and authentication state. The files themselves can contain inputs and network requests. A Viewer can inspect results.
 
 ## Browser exploration
 

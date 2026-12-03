@@ -35,8 +35,6 @@ const envCandidates = [
   path.resolve(process.cwd(), '.env'),
   path.resolve(process.cwd(), '..', '.env')
 ];
-const screenshotsDir = path.resolve(process.env.SCREENSHOTS_DIR || './screenshots');
-const tracesDir = path.resolve(process.env.TRACES_DIR || './traces');
 const defaultFrontendOrigins = [
   'http://localhost:5173',
   'http://localhost:80',
@@ -71,9 +69,6 @@ for (const envPath of envCandidates) {
     break;
   }
 }
-
-fs.mkdirSync(screenshotsDir, { recursive: true });
-fs.mkdirSync(tracesDir, { recursive: true });
 
 async function start() {
   validateRuntimeConfiguration();

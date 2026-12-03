@@ -14,6 +14,7 @@ import redis from '../src/redis';
 import { runRoutes } from '../src/routes/runs';
 
 const TRACES_DIR = path.resolve(process.env.TRACES_DIR || './traces');
+const SCREENSHOTS_DIR = path.resolve(process.env.SCREENSHOTS_DIR || './screenshots');
 const require = createRequire(import.meta.url);
 const TRACE_TEST_URL = 'data:text/html,%3Ctitle%3EExample%20Domain%3C%2Ftitle%3E%3Ch1%3EExample%20Domain%3C%2Fh1%3E';
 
@@ -61,7 +62,7 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
       projectId: project.id,
       steps: [
         { action: 'goto', value: TRACE_TEST_URL },
-        { action: 'assertTitle', expected: 'Definitely not the real title', options: { exact: true } }
+        { action: 'assertTitle', expected: 'Definitely not the real title', options: { exact: true, timeout: 1000 } }
       ]
     }
   });
@@ -82,7 +83,9 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
   });
   await app.register(runRoutes);
 
+  const metadata = async (id: string) => (await app.inject({ method: 'GET', url: `/runs/${id}` })).json();
   try {
+    assert.equal((await metadata(run.id)).trace.state, 'pending');
     await testQueue.add('run', {
       testRunId: run.id,
       testId: testRecord.id
@@ -205,6 +208,39 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
       await page.waitForFunction(() => (document.querySelector('#root')?.childElementCount ?? 0) > 0);
     } finally {
       await browser.close();
+    }
+
+    const unstarted = await prisma.testRun.create({ data: { testId: testRecord.id, status: 'RUNNING' } });
+    assert.equal((await metadata(unstarted.id)).trace.state, 'recording');
+    const cancelled = 'Not started because the Suite Run was cancelled.';
+    await prisma.testRun.update({ where: { id: unstarted.id }, data: { status: 'FAILED', error: cancelled } });
+    assert.deepEqual((await metadata(unstarted.id)).trace, { available: false, state: 'unavailable', reason: cancelled });
+
+    const preflight = await prisma.testRun.create({ data: { testId: testRecord.id, status: 'PENDING', runMode: 'AUTH_REFRESH' } });
+    await testQueue.add('run', { testRunId: preflight.id, testId: testRecord.id });
+    await waitForRunCompletion(preflight.id);
+    assert.match((await metadata(preflight.id)).trace.reason, /missing its authentication profile/);
+
+    const blocked = await prisma.testRun.create({ data: { testId: testRecord.id } });
+    const zipTarget = path.join(TRACES_DIR, `${blocked.id}.zip`);
+    const imageTarget = path.join(SCREENSHOTS_DIR, `${blocked.id}_step1.png`);
+    // Only this new run's output names are occupied. Other runs can write normally.
+    await fs.mkdir(zipTarget);
+    await fs.mkdir(imageTarget);
+    try {
+      await testQueue.add('run', { testRunId: blocked.id, testId: testRecord.id });
+      await waitForRunCompletion(blocked.id);
+      const detail = await metadata(blocked.id);
+      assert.equal(detail.status, 'FAILED');
+      assert.match(detail.error, /toHaveTitle/);
+      assert.equal(detail.trace.available, false);
+      assert.match(detail.trace.reason, /Could not save the trace/);
+      assert.ok(detail.stepResults[0].screenshotError);
+      assert.equal(detail.stepResults[0].screenshot, null);
+      assert.equal(detail.stepResults[1].screenshot, detail.screenshots[0]);
+    } finally {
+      await fs.rmdir(zipTarget);
+      await fs.rmdir(imageTarget);
     }
   } finally {
     await app.close();

@@ -25,6 +25,7 @@ import {
 import { executeDatabaseStep, openDatabaseConnection, type SqlExecutionSummary, type SqlSession } from '../services/database-connections';
 import { executeHttpRequest, type HttpExecutionSummary } from '../services/http-request';
 import { captureBrowserValue } from '../services/value-capture';
+import { isResultScreenshot, renderStepResult } from '../services/step-result-screenshot';
 import { generateTestDataValue, isSecretGeneratorStep } from '../services/test-data-generators';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import {
@@ -185,6 +186,7 @@ type RunStepResult = {
   status: 'passed' | 'failed';
   durationMs: number;
   screenshot?: string | null;
+  screenshotError?: string;
   error?: string | null;
   database?: SqlExecutionSummary;
   http?: HttpExecutionSummary;
@@ -201,11 +203,6 @@ type RunStepResult = {
 let started = false;
 let testWorker: Worker<TestJobData> | null = null;
 let suiteRunCleanupTimer: NodeJS.Timeout | null = null;
-
-async function ensureDirectories() {
-  await fs.mkdir(SCREENSHOTS_DIR, { recursive: true });
-  await fs.mkdir(TRACES_DIR, { recursive: true });
-}
 
 async function runTest(job: Job<TestJobData>) {
   const { testRunId, testId } = job.data;
@@ -232,20 +229,8 @@ async function runTest(job: Job<TestJobData>) {
     throw new Error(`Test ${testId} not found`);
   }
 
-  let variableSnapshot: { projectVariables?: Record<string, unknown>; environmentVariables?: Record<string, unknown>; testDataVariables?: Record<string, unknown>; runInputs?: Record<string, unknown>; secretNames?: string[] } = {};
-  variableSnapshot.testDataVariables = (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>;
-  if (runSnapshot.variablesSnapshot) {
-    variableSnapshot = decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as typeof variableSnapshot;
-  } else if (runSnapshot.environmentId) {
-    const environment = await prisma.environment.findUnique({ where: { id: runSnapshot.environmentId } });
-    variableSnapshot.environmentVariables = (environment?.variables ?? {}) as Record<string, unknown>;
-  }
   let variableContext = new VariableContext();
   const isAuthRefresh = runSnapshot.runMode === 'AUTH_REFRESH';
-
-  if (isAuthRefresh && !runSnapshot.authStateId) {
-    throw new Error(`Authentication refresh run ${testRunId} is missing its authentication profile.`);
-  }
 
   const steps = test.steps as unknown as Step[];
   const deviceConfig = test.device && test.device in devices ? devices[test.device as keyof typeof devices] : {};
@@ -260,19 +245,13 @@ async function runTest(job: Job<TestJobData>) {
   let currentStep = 0;
   let browser: Awaited<ReturnType<typeof launchChromium>> | null = null;
   let context: Awaited<ReturnType<Awaited<ReturnType<typeof launchChromium>>['newContext']>> | null = null;
+  let page: Page | undefined;
+  let resultPage: Page | undefined;
   let traceStarted = false;
   let tracePath: string | null = null;
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
-  let omitArtifactsForSecrets = steps.some((step) =>
-    (step.action === 'generateData' && (isSecretGeneratorStep(step) || isSecretVariableName(step.saveAs ?? ''))) ||
-    step.action === 'captureValue' ||
-    step.action === 'httpRequest' ||
-    (step.action === 'executeSql' && Boolean(step.saveResultAs)) ||
-    step.secret === true ||
-    (Boolean(step.saveResultAs) && isSecretVariableName(step.saveResultAs ?? ''))
-  );
-  if (omitArtifactsForSecrets) traceUnavailableReason = 'Trace and screenshots are omitted for runs that may capture secret values.';
+  const errorMessage = (error: unknown) => variableContext.redact(error instanceof Error ? error.message : String(error));
   const databaseSessions = new Map<string, { session: SqlSession; name: string; accessMode: 'READ_ONLY' | 'READ_WRITE' }>();
 
   console.log(`[Worker] Using ${getBrowserName()} for test run ${testRunId}`);
@@ -287,16 +266,18 @@ async function runTest(job: Job<TestJobData>) {
   });
 
   try {
-    variableContext = new VariableContext({
-      projectVariables: variableSnapshot.projectVariables,
-      environmentVariables: variableSnapshot.environmentVariables,
-      testDataVariables: variableSnapshot.testDataVariables,
-      runInputs: variableSnapshot.runInputs,
-      secretNames: variableSnapshot.secretNames
-    });
-    if (variableContext.getMetadata().some((entry) => entry.secret)) {
-      omitArtifactsForSecrets = true;
-      traceUnavailableReason = 'Trace and screenshots are omitted for runs containing secret variables.';
+    let variables: ConstructorParameters<typeof VariableContext>[0] = {
+      testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>
+    };
+    if (runSnapshot.variablesSnapshot) {
+      variables = decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as typeof variables;
+    } else if (runSnapshot.environmentId) {
+      const environment = await prisma.environment.findUnique({ where: { id: runSnapshot.environmentId } });
+      variables.environmentVariables = (environment?.variables ?? {}) as Record<string, unknown>;
+    }
+    variableContext = new VariableContext(variables);
+    if (isAuthRefresh && !runSnapshot.authStateId) {
+      throw new Error(`Authentication refresh run ${testRunId} is missing its authentication profile.`);
     }
     if (isAuthRefresh && !hasAssertionSteps(steps)) {
       throw new Error(
@@ -315,12 +296,14 @@ async function runTest(job: Job<TestJobData>) {
       ...deviceConfig,
       ...(storageState ? { storageState } : {})
     });
-    if (!omitArtifactsForSecrets) {
+    try {
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       traceStarted = true;
+    } catch (error) {
+      traceUnavailableReason = `Could not start tracing: ${errorMessage(error)}`;
     }
 
-    const page = await context.newPage();
+    page = await context.newPage();
 
     for (const [index, rawStep] of steps.entries()) {
       let step = rawStep;
@@ -339,6 +322,15 @@ async function runTest(job: Job<TestJobData>) {
         }
       });
 
+      let groupStarted = false;
+      if (traceStarted) {
+        try {
+          await context.tracing.group(`Step ${index + 1} · ${rawStep.action}`);
+          groupStarted = true;
+        } catch (error) {
+          console.warn(`[Worker] Could not group trace step ${index + 1}:`, errorMessage(error));
+        }
+      }
       try {
         step = variableContext.resolveStep(rawStep, index);
         const requirementIssue = validateStepRequirements(step);
@@ -535,21 +527,37 @@ async function runTest(job: Job<TestJobData>) {
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (error instanceof Error && 'databaseSummary' in error) {
+          databaseSummary = error.databaseSummary as SqlExecutionSummary;
+        }
         stepError = error instanceof VariableEngineError
           ? error
           : new Error(variableContext.redact(message));
       } finally {
         let screenshot: string | null = null;
-        if (!omitArtifactsForSecrets && !['executeSql', 'assertDatabaseResult', 'httpRequest'].includes(step.action)) {
-          const screenshotName = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
-          const screenshotPath = path.join(SCREENSHOTS_DIR, screenshotName);
-          try {
-            await page.screenshot({ path: screenshotPath });
-            screenshots.push(screenshotName);
-            screenshot = screenshotName;
-          } catch (screenshotError) {
-            console.error(`[Worker] Failed to capture screenshot for ${testRunId} step ${index + 1}:`, screenshotError);
+        let screenshotError: string | undefined;
+        const durationMs = Date.now() - stepStartedAt;
+        try {
+          let screenshotPage = page;
+          const summary = isResultScreenshot(step.action);
+          if (summary) {
+            resultPage ??= await context.newPage();
+            await renderStepResult(resultPage, {
+              step: index + 1, action: step.action, durationMs,
+              http: httpSummary, database: databaseSummary, error: stepError?.message
+            });
+            screenshotPage = resultPage;
           }
+          const filename = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
+          await screenshotPage.screenshot({ path: path.join(SCREENSHOTS_DIR, filename), fullPage: summary, timeout: 10000 });
+          screenshots.push(filename);
+          screenshot = filename;
+        } catch (error) {
+          screenshotError = errorMessage(error);
+        } finally {
+          if (groupStarted) await context.tracing.groupEnd().catch((error) => {
+            console.warn(`[Worker] Could not close trace group for step ${index + 1}:`, errorMessage(error));
+          });
         }
 
         stepResults.push({
@@ -557,8 +565,9 @@ async function runTest(job: Job<TestJobData>) {
           action: step.action,
           target: getStepTarget(rawStep),
           status: stepError ? 'failed' : 'passed',
-          durationMs: Date.now() - stepStartedAt,
+          durationMs,
           screenshot,
+          ...(screenshotError ? { screenshotError } : {}),
           error: stepError?.message ?? null,
           ...(stepError instanceof VariableEngineError ? {
             variableError: {
@@ -571,10 +580,7 @@ async function runTest(job: Job<TestJobData>) {
           ...(databaseSummary ? { database: databaseSummary } : {}),
           ...(httpSummary ? { http: httpSummary } : {}),
           ...(generatedSummary ? { generated: generatedSummary } : {}),
-          ...(capturedSummary ? { captured: capturedSummary } : {}),
-          ...(stepError && 'databaseSummary' in stepError && typeof stepError.databaseSummary === 'object'
-            ? { database: stepError.databaseSummary as SqlExecutionSummary }
-            : {})
+          ...(capturedSummary ? { captured: capturedSummary } : {})
         });
       }
 
@@ -598,6 +604,15 @@ async function runTest(job: Job<TestJobData>) {
   } catch (error) {
     runError = error instanceof Error ? error : new Error(String(error));
   } finally {
+    if (page && stepResults.length === 0) {
+      const name = `${testRunId}_run.png`;
+      try {
+        await page.screenshot({ path: path.join(SCREENSHOTS_DIR, name), timeout: 10000 });
+        screenshots.push(name);
+      } catch (error) {
+        runError ??= new Error(`Could not save the run screenshot: ${errorMessage(error)}`);
+      }
+    }
     await Promise.all([...databaseSessions.values()].map(({ session }) => session.close().catch(() => {
       console.warn('[Worker] Failed to close a database session after the run.');
     })));
@@ -605,19 +620,17 @@ async function runTest(job: Job<TestJobData>) {
       const traceName = `${testRunId}.zip`;
       tracePath = path.join(TRACES_DIR, traceName);
       try {
+        await fs.mkdir(TRACES_DIR, { recursive: true });
         await context.tracing.stop({ path: tracePath });
       } catch (traceError) {
-        traceUnavailableReason =
-          traceError instanceof Error
-            ? `Trace generation failed: ${traceError.message}`
-            : 'Trace generation failed';
+        traceUnavailableReason = `Could not save the trace: ${errorMessage(traceError)}`;
         tracePath = null;
         console.error(`[Worker] Failed to save trace for ${testRunId}:`, traceError);
       }
     } else if (context && !traceStarted) {
       traceUnavailableReason ??= 'Trace was not created because browser context failed before tracing started.';
     } else if (!context) {
-      traceUnavailableReason = 'Trace was not created because browser context could not be initialized.';
+      traceUnavailableReason = runError ? `Recording could not start: ${errorMessage(runError)}` : 'Browser context could not be initialized.';
     }
 
     if (context) {
@@ -673,7 +686,6 @@ export async function startTestWorker() {
   if (started) return;
   started = true;
 
-  await ensureDirectories();
   await recoverSuiteRuns();
   suiteRunCleanupTimer = setInterval(() => {
     void expireSuiteHandoffs().catch((error) => console.error('[Worker] Could not expire suite handoff values:', error));

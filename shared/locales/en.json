@@ -691,6 +691,7 @@
   "runResult.downloadTrace": "Download trace",
   "runResult.unavailable": "Trace unavailable",
   "runResult.traceUnavailable": "The trace could not be loaded.",
+  "runResult.screenshotUnavailable": "The screenshot file is missing or could not be read.",
   "runResult.title": "Run details",
   "runResult.description": "Inspect the result, step output, screenshots, and trace for this run.",
   "runResult.livePolling": "Live updates",

@@ -75,7 +75,7 @@ Do not infer expected values from the SQL itself. Assertions should reflect an i
 
 ## Results
 
-Database steps appear in ordinary Run Results with action, status, duration, connection name, rows returned, affected-row count, and assertion outcome. SQL steps do not take browser screenshots. Query rows are absent by default; when explicitly enabled, only the bounded masked sample is included in the step result. Raw SQL text, parameters, and passwords are not included as step targets. Sanitized database diagnostics may be shown when a step fails.
+Database steps appear in Run Results with their action, status, duration, connection name, row counts and assertion outcome. Each step has a numbered Trace group and a result screenshot showing counts, assertions or errors. Enabling query row capture adds a bounded, masked sample to the step result. Step targets omit raw SQL text, parameters and passwords. Failed steps include sanitized database diagnostics.
 
 ## MCP
 

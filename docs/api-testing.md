@@ -12,7 +12,7 @@ HTTP requests are regular Check steps and execute in the existing backend worker
 - Requests are not automatically retried. HTTP 4xx/5xx are ordinary responses; configure assertions to decide whether they pass.
 - Credentials must reference secret variables, for example `{{API_TOKEN}}`; credentials embedded in URLs and literal sensitive headers, query parameters, and JSON fields are rejected. Use Environment or Project Variables for secrets.
 - Response bodies and header values are not stored in run results. Results retain method, a query-masked URL, status, duration, byte count, header names, assertion outcomes, and captured variable metadata. Text-body captures are always treated as secret; authenticated response captures are secret by default.
-- Screenshots and traces are omitted for HTTP Checks. Captured secret values remain in the in-memory Variable Context and follow the existing encrypted Sequential Suite handoff path.
+- Each HTTP step has a numbered Trace group and a result screenshot with its status, assertions, or error. Captured secret values remain in the in-memory Variable Context and follow the existing encrypted Sequential Suite handoff path.
 
 ## Supported step features
 

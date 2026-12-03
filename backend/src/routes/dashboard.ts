@@ -3,27 +3,19 @@ import { Prisma, type RunStatus } from '@prisma/client';
 import prisma from '../prisma';
 import { getAccessibleProjectIds, getAuthUser } from '../utils/project-access';
 
-type DashboardRun = {
-  id: string;
-  testId: string;
-  status: RunStatus;
-  startedAt: Date;
-  durationMs: number | null;
-  error: string | null;
-  test: {
-    id: string;
-    name: string;
-    project: {
-      id: string;
-      name: string;
-    };
-  };
-  schedule: {
-    id: string;
-    name: string;
-  } | null;
-  environmentId: string | null;
-};
+const runListSelect = {
+  id: true,
+  testId: true,
+  status: true,
+  startedAt: true,
+  durationMs: true,
+  environmentId: true,
+  schedule: { select: { id: true, name: true } },
+  test: { select: { id: true, name: true, project: { select: { id: true, name: true } } } }
+} satisfies Prisma.TestRunSelect;
+
+type ListedRun = Prisma.TestRunGetPayload<{ select: typeof runListSelect }>;
+type DashboardRun = ListedRun & { error: string | null };
 
 type RunHistoryTriggerFilter = 'all' | 'manual' | 'schedule';
 type RunHistoryStatusFilter = 'all' | 'passed' | 'failed';
@@ -38,7 +30,7 @@ function summarizeError(error?: string | null) {
   return firstLine ?? error.trim();
 }
 
-function getTriggerLabel(run: DashboardRun) {
+function getTriggerLabel(run: ListedRun) {
   return run.schedule ? 'Schedule' : 'Manual';
 }
 
@@ -54,36 +46,10 @@ async function loadRuns(params: {
       startedAt: { gte: since },
       ...(params.projectIds && params.projectIds.length > 0 ? { test: { projectId: { in: params.projectIds } } } : {})
     },
-    select: {
-      id: true,
-      testId: true,
-      status: true,
-      startedAt: true,
-      durationMs: true,
-      error: true,
-      environmentId: true,
-      schedule: {
-        select: {
-          id: true,
-          name: true
-        }
-      },
-      test: {
-        select: {
-          id: true,
-          name: true,
-          project: {
-            select: {
-              id: true,
-              name: true
-            }
-          }
-        }
-      }
-    },
+    select: { ...runListSelect, error: true },
     orderBy: { startedAt: 'desc' },
     take: params.limit
-  }) as DashboardRun[];
+  });
 
   return runs;
 }
@@ -283,12 +249,23 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get<{
-    Querystring: { projectId?: string; days?: string; limit?: string; status?: string; trigger?: string }
-  }>('/runs', async (req) => {
+    Querystring: { projectId?: string; days?: string; limit?: number; offset?: number; status?: string; trigger?: string }
+  }>('/runs', {
+    schema: {
+      querystring: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer', minimum: 0 },
+          offset: { type: 'integer', minimum: 0, maximum: 2_147_483_647 }
+        }
+      }
+    }
+  }, async (req) => {
     const { userId } = getAuthUser(req);
     const accessibleProjectIds = await getAccessibleProjectIds(userId);
     const days = Number(req.query.days ?? 30);
-    const limit = Math.min(Number(req.query.limit ?? 100), 500);
+    const limit = Math.min(req.query.limit ?? 100, 500);
+    const offset = req.query.offset ?? 0;
     const status = (req.query.status === 'passed' || req.query.status === 'failed' ? req.query.status : 'all') as RunHistoryStatusFilter;
     const trigger = (req.query.trigger === 'manual' || req.query.trigger === 'schedule' ? req.query.trigger : 'all') as RunHistoryTriggerFilter;
     const projectIds = req.query.projectId
@@ -301,51 +278,28 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       trigger
     });
 
-    const allRuns = await prisma.testRun.findMany({
-      where,
-      select: {
-        id: true,
-        testId: true,
-        status: true,
-        startedAt: true,
-        durationMs: true,
-        error: true,
-        environmentId: true,
-        schedule: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
-        test: {
-          select: {
-            id: true,
-            name: true,
-            project: {
-              select: {
-                id: true,
-                name: true
-              }
-            }
-          }
-        }
-      },
-      orderBy: { startedAt: 'desc' }
-    }) as DashboardRun[];
+    const countByStatus = prisma.testRun.groupBy({ by: ['status'], where, _count: { _all: true } });
+    const [runs, totals, outcomes, slowestRun] = await prisma.$transaction([
+      prisma.testRun.findMany({
+        where,
+        select: runListSelect,
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        skip: offset,
+        take: limit
+      }),
+      prisma.testRun.aggregate({ where, _count: true, _avg: { durationMs: true } }),
+      countByStatus,
+      prisma.testRun.findFirst({
+        where: { ...where, durationMs: { not: null } },
+        select: { id: true, testId: true, durationMs: true, test: runListSelect.test },
+        orderBy: [{ durationMs: 'desc' }, { startedAt: 'desc' }, { id: 'desc' }]
+      })
+    ], { isolationLevel: 'RepeatableRead' });
 
-    const runs = allRuns.slice(0, limit);
-    const total = allRuns.length;
-    const passed = total ? allRuns.filter((run) => run.status === 'PASSED').length : 0;
-    const failed = total ? allRuns.filter((run) => run.status === 'FAILED').length : 0;
-    const avgDurationSamples = allRuns.filter((run) => typeof run.durationMs === 'number');
-    const avgDurationMs =
-      avgDurationSamples.length > 0
-        ? Math.round(avgDurationSamples.reduce((sum, run) => sum + (run.durationMs ?? 0), 0) / avgDurationSamples.length)
-        : null;
-    const slowestRun = allRuns
-      .filter((run) => typeof run.durationMs === 'number')
-      .slice()
-      .sort((a, b) => (b.durationMs ?? 0) - (a.durationMs ?? 0))[0] ?? null;
+    const total = totals._count;
+    const passed = outcomes.find((row) => row.status === 'PASSED')?._count._all ?? 0;
+    const failed = outcomes.find((row) => row.status === 'FAILED')?._count._all ?? 0;
+    const avgDurationMs = totals._avg.durationMs === null ? null : Math.round(totals._avg.durationMs);
 
     return {
       runs: runs.map((run) => ({

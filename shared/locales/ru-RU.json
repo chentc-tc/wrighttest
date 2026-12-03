@@ -723,6 +723,7 @@
   "runResult.downloadTrace": "Скачать трассировку",
   "runResult.unavailable": "Трассировка недоступна",
   "runResult.traceUnavailable": "Не удалось загрузить трассировку.",
+  "runResult.screenshotUnavailable": "Файл снимка экрана отсутствует или недоступен для чтения.",
   "runResult.title": "Детали запуска",
   "runResult.description": "Просмотр результата, шагов, снимков экрана и трассировки запуска.",
   "runResult.livePolling": "Обновления в реальном времени",

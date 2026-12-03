@@ -37,7 +37,7 @@ export default function RunStepResultCard({ result, stepNumber, stepDefinition, 
   const { t } = useTranslation();
   const http = result.http;
   const database = result.database;
-  const canExpand = Boolean(result.generated || result.captured || database || http || result.error || screenshotUrl || stepDefinition?.sql);
+  const canExpand = Boolean(result.generated || result.captured || database || http || result.error || screenshotUrl || result.screenshotError || stepDefinition?.sql);
   const summary = http
     ? `${http.method} · ${http.status} · ${duration(http.durationMs)}`
     : database
@@ -99,8 +99,9 @@ export default function RunStepResultCard({ result, stepNumber, stepDefinition, 
       ]} />}
       {!http && !database && <Space direction="vertical" size={8} className="wt-run-step-card__browser-details">
         <div><Typography.Text type="secondary">{t('runResult.target')}: </Typography.Text><span className="wt-run-breakable">{target}</span></div>
-        {screenshotUrl && <a href={screenshotUrl} target="_blank" rel="noreferrer">{t('runResult.screenshot')}</a>}
       </Space>}
+      {screenshotUrl && <a href={screenshotUrl} target="_blank" rel="noreferrer">{t('runResult.screenshot')}</a>}
+      {result.screenshotError && <Alert type="warning" message={t('runResult.screenshot')} description={result.screenshotError} />}
       {result.error && <Collapse size="small" items={[{ key: 'diagnostic', label: t('runResult.errorSummary'), children: <Typography.Text className="wt-run-breakable">{result.error}</Typography.Text> }]} />}
     </div>}
   </article>;

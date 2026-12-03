@@ -86,8 +86,10 @@ type RunPayload = {
   currentStep?: number | null;
   totalSteps?: number | null;
   screenshots?: unknown;
+  screenshotIndices?: number[];
+  artifactPageBase?: string;
   stepResults?: unknown;
-  trace?: { available?: boolean; reason?: string; downloadUrl?: string; viewerUrl?: string };
+  trace?: { available?: boolean; state?: string; reason?: string; downloadUrl?: string; viewerUrl?: string };
   environment?: { variables?: unknown } | null;
   dataCaseVariables?: unknown;
   [key: string]: unknown;
@@ -147,33 +149,14 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
       .filter((value): value is string => typeof value === 'string'));
   const isSensitiveVariableName = (value: unknown) => typeof value === 'string' && secretName.test(value);
   const rawStepResults = Array.isArray(run.stepResults) ? run.stepResults : [];
-  const captureArtifactsOmitted = rawStepResults.some((step) => {
-    if (!step || typeof step !== 'object' || Array.isArray(step)) return false;
-    return Boolean((step as Record<string, unknown>).captured);
-  }) || /omitted/i.test(run.trace?.reason ?? '');
-  const hasGeneratedSecrets = rawStepResults.some((step) => {
-    if (!step || typeof step !== 'object' || Array.isArray(step)) return false;
-    const generated = (step as Record<string, unknown>).generated;
-    const captured = (step as Record<string, unknown>).captured;
-    const sensitiveName = (entry: unknown) => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry) &&
-      isSensitiveVariableName((entry as Record<string, unknown>).variableName));
-    if (generated && typeof generated === 'object' && !Array.isArray(generated)) {
-      const entry = generated as Record<string, unknown>;
-      if (entry.secret === true || entry.generator === 'password' || sensitiveName(entry)) return true;
-    }
-    if (captured && typeof captured === 'object' && !Array.isArray(captured)) {
-      const entry = captured as Record<string, unknown>;
-      return entry.secret === true || sensitiveName(entry);
-    }
-    return false;
-  });
   for (const step of rawStepResults) {
     if (!step || typeof step !== 'object' || Array.isArray(step)) continue;
     const record = step as Record<string, unknown>;
     const generated = record.generated;
     if (generated && typeof generated === 'object' && !Array.isArray(generated)) {
       const entry = generated as Record<string, unknown>;
-      if (entry.secret === true && typeof entry.value === 'string' && entry.value.length > 0) secrets.push(entry.value);
+      if ((entry.secret === true || entry.generator === 'password' || isSensitiveVariableName(entry.variableName)) &&
+          typeof entry.value === 'string' && entry.value.length > 0) secrets.push(entry.value);
     }
     const captured = record.captured;
     if (captured && typeof captured === 'object' && !Array.isArray(captured)) {
@@ -204,6 +187,7 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
       status: record.status,
       durationMs: record.durationMs,
       error: hasShortSecret ? undefined : record.error,
+      screenshotError: hasShortSecret ? undefined : record.screenshotError,
       database: record.database && typeof record.database === 'object' ? record.database : undefined,
       http: httpRecord ? {
         method: httpRecord.method,
@@ -238,21 +222,22 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
         secretName.test(name) ? '••••••' : value
       ]))
     : undefined;
-  const screenshots = !hasGeneratedSecrets && !captureArtifactsOmitted && Array.isArray(run.screenshots)
-    ? run.screenshots.filter((url): url is string => typeof url === 'string' && url.startsWith('/api/artifacts?ticket='))
-      .map((url, index) => ({ name: `Screenshot ${index + 1}`, url: api.absoluteUrl(url) }))
-    : [];
-  const trace = hasGeneratedSecrets || captureArtifactsOmitted
-    ? { available: false, reason: captureArtifactsOmitted ? 'Trace links are omitted for runs that may capture secret values.' : 'Trace links are omitted for runs containing generated secrets.' }
-    : run.trace?.available
+  const images = Array.isArray(run.screenshots) ? run.screenshots.map((url, position) => ({
+    index: run.screenshotIndices?.[position] ?? position, url
+  })) : [];
+  const browserLink = (artifact: string) => run.artifactPageBase ? new URL(artifact, run.artifactPageBase).href : undefined;
+  const screenshots = images.filter(({ url }) => typeof url === 'string' && url.startsWith('/api/artifacts?ticket='))
+    .map(({ url, index }) => ({ name: `Screenshot ${index + 1}`, url: api.absoluteUrl(url), openUrl: browserLink(`screenshot/${index}`) }));
+  const trace = run.trace?.available
     ? {
-        available: true,
-        downloadUrl: run.trace.downloadUrl ? api.absoluteUrl(run.trace.downloadUrl) : undefined,
-        viewerUrl: run.trace.viewerUrl ? api.absoluteUrl(run.trace.viewerUrl) : undefined
+        available: true, state: run.trace.state,
+        downloadUrl: run.trace.downloadUrl?.startsWith('/api/artifacts?ticket=') ? api.absoluteUrl(run.trace.downloadUrl) : undefined,
+        viewerUrl: run.trace.viewerUrl?.startsWith('/trace-viewer/?trace=') ? api.absoluteUrl(run.trace.viewerUrl) : undefined,
+        openUrl: browserLink('viewer'), downloadPageUrl: browserLink('download')
       }
-    : { available: false, reason: run.trace?.reason };
+    : { available: false, state: run.trace?.state, reason: hasShortSecret ? undefined : redactStrings(run.trace?.reason, secrets) };
 
-  return redactStrings({
+  const metadata = redactStrings({
     id: run.id,
     status: run.status,
     startedAt: run.startedAt,
@@ -263,11 +248,9 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
     error: hasShortSecret ? undefined : run.error,
     dataCaseName: run.dataCaseName,
     dataCaseVariables: safeDataCaseVariables,
-    stepResults,
-    screenshots,
-    trace,
-    ...(hasGeneratedSecrets || captureArtifactsOmitted ? { artifactsOmittedForSafety: true } : {})
+    stepResults
   }, secrets);
+  return { ...metadata, screenshots, trace };
 }
 
 export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
@@ -490,7 +473,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_run_results', {
-    description: `Get completed or in-progress step results and safe artifact links. Environment and authentication secrets are never included. Requires ${READ_ROLES}.`,
+    description: `Get step results, trace state and artifact links. Use openUrl or downloadPageUrl in a signed-in browser for a fresh ticket. Direct file links expire in five minutes. Metadata masks secrets. Captured files may contain inputs and requests. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
     try { return result(await safeRunPayload(api, await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }

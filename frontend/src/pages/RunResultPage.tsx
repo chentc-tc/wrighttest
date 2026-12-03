@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
 import {
   Alert,
   Button,
@@ -29,7 +30,7 @@ import RunStepResultCard from '../components/RunStepResultCard';
 import StatusBadge from '../design-system/StatusBadge';
 import '../components/database-testing.css';
 import type { RunStatus, Step, StepAction, TestRun } from '../types';
-import { BACKEND_URL } from '../utils/runtimeConfig';
+import { backendArtifactUrl, runArtifactPath, screenshotArtifacts, screenshotSource } from '../utils/run-artifacts';
 import { useAppShell } from '../shell/ShellContext';
 import { isSecretVariableName } from '../utils/secret-variable';
 import { safeHttpUrl } from '../utils/safe-display';
@@ -45,6 +46,7 @@ type StepResultRow = {
   status: 'passed' | 'failed' | 'pending';
   durationMs?: number | null;
   screenshot?: string | null;
+  screenshotError?: string;
   error?: string | null;
   database?: NonNullable<NonNullable<TestRun['stepResults']>[number]['database']>;
   http?: NonNullable<NonNullable<TestRun['stepResults']>[number]['http']>;
@@ -60,11 +62,6 @@ function sqlResultCountLabel(database: NonNullable<StepResultRow['database']>, s
   }
   if (database.affectedRows !== undefined) return t('connections.rowsAffected', { count: database.affectedRows });
   return t('connections.noRowCount');
-}
-
-function resolveBackendUrl(value?: string) {
-  if (!value) return undefined;
-  return value.startsWith('http') ? value : `${BACKEND_URL}${value}`;
 }
 
 function humanizeAction(action: StepAction | string, t: (key: string) => string) {
@@ -131,6 +128,7 @@ function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[
       status: stepResult.status,
       durationMs: stepResult.durationMs,
       screenshot: stepResult.screenshot ?? undefined,
+      screenshotError: stepResult.screenshotError,
       error: stepResult.error ?? undefined,
       database: stepResult.database,
       http: stepResult.http,
@@ -202,29 +200,42 @@ export default function RunResultPage() {
   const { runId } = useParams<{ runId: string }>();
   const { setProject: setShellProject } = useAppShell();
   const [run, setRun] = useState<TestRun | null>(null);
+  const [loadError, setLoadError] = useState('');
   const [rerunning, setRerunning] = useState(false);
   const [expandedStepKeys, setExpandedStepKeys] = useState<number[]>([]);
   const [expandedMobileStep, setExpandedMobileStep] = useState<number | null>(null);
   const [focusedFailedStep, setFocusedFailedStep] = useState<number | null>(null);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    setRun(null);
+    setLoadError('');
 
     const poll = async () => {
-      const data = await getRun(runId!);
-      setRun(data);
-      if (data.status !== 'PENDING' && data.status !== 'RUNNING' && interval) {
-        clearInterval(interval);
+      try {
+        const data = await getRun(runId!);
+        if (!active) return;
+        setRun(data);
+        setLoadError('');
+        if (data.status === 'PENDING' || data.status === 'RUNNING') timer = setTimeout(poll, 2000);
+      } catch (error) {
+        if (!active) return;
+        setLoadError(error instanceof Error ? error.message : String(error));
+        const response = axios.isAxiosError(error) ? error.response : undefined;
+        if (response && [401, 403, 404].includes(response.status)) {
+          setRun(null);
+          return;
+        }
+        const retrySeconds = Number(response?.headers['retry-after']) || 0;
+        timer = setTimeout(poll, Math.max(5000, retrySeconds * 1000));
       }
     };
 
     void poll();
-    interval = setInterval(() => {
-      void poll();
-    }, 2000);
-
     return () => {
-      if (interval) clearInterval(interval);
+      active = false;
+      clearTimeout(timer);
     };
   }, [runId]);
 
@@ -243,14 +254,13 @@ export default function RunResultPage() {
   const progressPercent = totalSteps > 0 ? Math.min(100, Math.round((currentStep / totalSteps) * 100)) : 0;
   const trace = run?.trace;
   const traceAvailable = Boolean(trace?.available);
-  const traceDownloadUrl = traceAvailable
-    ? resolveBackendUrl(trace?.downloadUrl ?? (run?.tracePath ? `/api/traces/${run.tracePath}` : undefined))
-    : undefined;
-  const traceViewerUrl = traceAvailable
-    ? resolveBackendUrl(
-        trace?.viewerUrl ?? (run?.tracePath ? `/trace-viewer/?trace=${encodeURIComponent(`${BACKEND_URL}/api/traces/${run.tracePath}`)}` : undefined)
-      )
-    : undefined;
+  const traceDownloadUrl = run && traceAvailable && trace?.downloadUrl ? runArtifactPath(run.id, 'download') : undefined;
+  const traceViewerUrl = run && traceAvailable && trace?.viewerUrl ? runArtifactPath(run.id, 'viewer') : undefined;
+  const images = run ? screenshotArtifacts(run) : [];
+  const screenshotLink = (url?: string | null) => {
+    const image = images.find((entry) => entry.url === url);
+    return run && image ? runArtifactPath(run.id, 'screenshot', image.index) : undefined;
+  };
 
   const stepRows = useMemo(() => (run ? buildStepRows(run, t) : []), [run, t]);
   const variableRows = useMemo(() => {
@@ -327,10 +337,7 @@ export default function RunResultPage() {
     });
   };
 
-  const failedScreenshotName = failedStep?.screenshot ?? (failedStepIndex ? run?.screenshots[failedStepIndex - 1] : undefined);
-  const failedScreenshotUrl = resolveBackendUrl(failedScreenshotName
-    ? (failedScreenshotName.startsWith('/api/artifacts?ticket=') ? failedScreenshotName : `/screenshots/${failedScreenshotName}`)
-    : undefined);
+  const failedScreenshotUrl = screenshotLink(failedStep ? failedStep.screenshot : failedStepIndex ? run?.screenshots[failedStepIndex - 1] : undefined);
 
   const runContext = useMemo(() => {
     if (!run) return [];
@@ -365,7 +372,9 @@ export default function RunResultPage() {
       bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 132 }}
       title={t('runResult.trace')}
     >
-      {traceAvailable ? (
+      {loadError ? <Alert type="error" message={loadError} /> : !run ? <Skeleton.Input active size="small" /> : isActive ? (
+        <Tag color="processing">{t(run.status === 'PENDING' ? 'status.pending' : 'editor.recordingInProgress')}</Tag>
+      ) : traceAvailable ? (
         <>
           <Tag color="green">{t('runResult.available')}</Tag>
           <Space wrap size={8}>
@@ -631,6 +640,7 @@ export default function RunResultPage() {
                     status: row.status as 'passed' | 'failed' | 'pending',
                     durationMs: row.durationMs ?? 0,
                     screenshot: row.screenshot,
+                    screenshotError: row.screenshotError,
                     error: row.error,
                     generated: undefined,
                     captured: undefined,
@@ -649,7 +659,7 @@ export default function RunResultPage() {
                       actionLabel={row?.action ?? humanizeAction(result.action, t)}
                       target={row?.target ?? result.target ?? '—'}
                       statusLabel={statusLabel}
-                      screenshotUrl={result.screenshot ? resolveBackendUrl(result.screenshot.startsWith('/api/artifacts?ticket=') ? result.screenshot : `/screenshots/${result.screenshot}`) : undefined}
+                      screenshotUrl={screenshotLink(result.screenshot)}
                       highlighted={result.status === 'failed' && failedStepIndex === stepNumber}
                       expanded={expandedMobileStep === stepNumber}
                       onToggle={() => setExpandedMobileStep((current) => current === stepNumber ? null : stepNumber)}
@@ -824,13 +834,13 @@ export default function RunResultPage() {
                       title: t('runResult.screenshot'),
                       dataIndex: 'screenshot',
                       width: 120,
-                      render: (screenshot?: string | null) =>
+                      render: (screenshot: string | null | undefined, row?: StepResultRow) =>
                         screenshot ? (
-                          <a href={resolveBackendUrl(screenshot.startsWith('/api/artifacts?ticket=') ? screenshot : `/screenshots/${screenshot}`)} target="_blank" rel="noreferrer">
+                          <a href={screenshotLink(screenshot)} target="_blank" rel="noreferrer">
                             {t('common.view')}
                           </a>
                         ) : (
-                          '—'
+                          row?.screenshotError || '—'
                         )
                     }
                   ]}
@@ -841,30 +851,33 @@ export default function RunResultPage() {
             </Card>
           </Col>
 
-          {(run?.screenshots?.length ?? 0) > 0 && (
+          {run && images.length > 0 && (
             <Col span={24}>
               <Card
                 title={t('runResult.screenshots')}
                 style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
               >
-                <Space wrap>
-                  {run?.screenshots.map((name, index) => (
-                    <Card
-                      key={name}
-                      size="small"
-                      style={{ width: 320, borderRadius: 16 }}
-                      cover={
-                        <Image
-                          alt={t('runResult.stepNumber', { number: index + 1 })}
-                          src={resolveBackendUrl(name.startsWith('/api/artifacts?ticket=') ? name : `/screenshots/${name}`)}
-                          preview
-                        />
-                      }
-                    >
-                      <Card.Meta title={t('runResult.stepNumber', { number: index + 1 })} description={name} />
-                    </Card>
-                  ))}
-                </Space>
+                <div className="wt-run-screenshot-grid">
+                  {images.map((image) => {
+                    const step = run.stepResults?.find((item) => item.screenshot === image.url);
+                    const title = step ? t('runResult.stepNumber', { number: step.index + 1 }) : t('runResult.screenshot');
+                    const summary = step && ['httpRequest', 'executeSql', 'assertDatabaseResult'].includes(step.action);
+                    return (
+                      <Card
+                        key={image.index}
+                        size="small"
+                        style={{ minWidth: 0, borderRadius: 16 }}
+                        cover={
+                          <a href={runArtifactPath(run.id, 'screenshot', image.index)} target="_blank" rel="noreferrer">
+                            <Image alt={title} src={screenshotSource(image.url)} preview={false} />
+                          </a>
+                        }
+                      >
+                        <Card.Meta title={title} description={summary ? t('runResult.stepResults') : undefined} />
+                      </Card>
+                    );
+                  })}
+                </div>
               </Card>
             </Col>
           )}
@@ -873,6 +886,7 @@ export default function RunResultPage() {
             <Col span={24}>
               <Card
                 title={t('runResult.traceViewer')}
+                className="wt-run-trace-viewer"
                 style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
                 extra={
                   <Space wrap>
@@ -888,9 +902,11 @@ export default function RunResultPage() {
                 }
               >
                 <iframe
-                  src={traceViewerUrl}
+                  src={backendArtifactUrl(trace?.viewerUrl)}
                   style={{
                     width: '100%',
+                    display: 'block',
+                    boxSizing: 'border-box',
                     minHeight: 720,
                     border: '1px solid #d9d9d9',
                     borderRadius: 12,

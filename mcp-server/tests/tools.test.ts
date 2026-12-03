@@ -220,7 +220,9 @@ test('run results mask explicitly secret captured values and preserve non-secret
       { index: 0, action: 'captureValue', status: 'passed', captured: { variableName: 'ACCOUNT_ID', source: 'text', type: 'string', secret: false, createdByStep: 1, value: 'account-42' } },
       { index: 1, action: 'captureValue', status: 'passed', captured: { variableName: 'SESSION_VALUE', source: 'input', type: 'string', secret: true, createdByStep: 2, value: 'private-session-value' } }
     ],
-    screenshots: ['run-capture_step1.png'], trace: { available: true, downloadUrl: '/api/traces/run-capture.zip' }
+    screenshots: ['/api/artifacts?ticket=captured-shot'],
+    trace: { available: true, downloadUrl: '/api/artifacts?ticket=captured-trace' },
+    artifactPageBase: 'https://wrighttest.test/runs/run-capture/artifacts/'
   }));
   const response = await client.callTool({ name: 'get_run_results', arguments: { runId: 'run-capture' } });
   const text = firstText(response);
@@ -228,16 +230,19 @@ test('run results mask explicitly secret captured values and preserve non-secret
   assert.doesNotMatch(text, /private-session-value/);
   assert.match(text, /"SESSION_VALUE"/);
   assert.match(text, /"secret":true/);
-  assert.match(text, /"artifactsOmittedForSafety":true/);
-  assert.doesNotMatch(text, /run-capture_step1\.png/);
-  assert.match(text, /"available":false/);
+  assert.match(text, /captured-shot/);
+  assert.match(text, /captured-trace/);
+  assert.match(text, /artifacts\/screenshot\/0/);
+  assert.match(text, /artifacts\/viewer/);
+  assert.match(text, /"available":true/);
   await client.close();
   await server.close();
 });
 
 test('run results expose only scoped artifact links and never filesystem artifact names', async () => {
   const { client, server } = await connectedClient(async () => Response.json({
-    id: 'run-artifact', status: 'PASSED', screenshots: ['/api/artifacts?ticket=scoped-short-ticket'],
+    id: 'run-artifact', status: 'PASSED', screenshots: ['/api/artifacts?ticket=scoped-short-ticket'], screenshotIndices: [3],
+    artifactPageBase: 'https://wrighttest.test/runs/run-artifact/artifacts/',
     trace: {
       available: true,
       downloadUrl: '/api/artifacts?ticket=scoped-trace-ticket',
@@ -248,6 +253,7 @@ test('run results expose only scoped artifact links and never filesystem artifac
   const response = await client.callTool({ name: 'get_run_results', arguments: { runId: 'run-artifact' } });
   const text = firstText(response);
   assert.match(text, /scoped-short-ticket/);
+  assert.match(text, /artifacts\/screenshot\/3/);
   assert.match(text, /scoped-trace-ticket/);
   assert.doesNotMatch(text, /private-run\.zip|\/srv\/wrighttest/);
   await client.close();
@@ -263,7 +269,6 @@ test('run results never expose generated secret values even if a backend payload
   const text = firstText(response);
   assert.doesNotMatch(text, /synthetic-secret-value/);
   assert.match(text, /"secret":true/);
-  assert.match(text, /"artifactsOmittedForSafety":true/);
   assert.match(text, /"available":false/);
   await client.close();
   await server.close();

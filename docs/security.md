@@ -16,7 +16,7 @@ SQL connections use configured providers and named bound parameters. Prefer Read
 
 ## Secrets and artifacts
 
-Stored database credentials are encrypted. Secret variable values and authorization headers are masked in supported summaries; secret-bearing runs suppress screenshots and traces. Screenshot and trace downloads use short-lived, scoped artifact tickets and re-check current project membership. A ticket is still a temporary bearer capability: do not persist it, paste it into public reports, or include it in screenshots/logs. Artifact contents may contain sensitive application data, so use synthetic test data and review run artifacts before sharing. The Compose smoke verified screenshot delivery and opened the Playwright Trace Viewer; the full artifact ticket lifecycle and exhaustive authorization matrix were not covered by that smoke.
+Stored database credentials are encrypted. Supported summaries mask secret variables and authorization headers. Check runs record full Playwright traces and step screenshots, including during login. These files can contain real input values, page content and network requests. Opening a file from the run page issues a fresh five-minute ticket. Downloads check the issuing user's current project membership. Anyone holding a valid ticket can use it until it expires.
 
 ## Compose exposure
 

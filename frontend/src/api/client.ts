@@ -136,21 +136,15 @@ export const getRunHistory = (
   filters: {
     days: number;
     limit: number;
+    offset?: number;
     projectId?: string;
     status?: 'all' | 'passed' | 'failed';
     trigger?: 'all' | 'manual' | 'schedule';
-  }
+  },
+  signal?: AbortSignal
 ) =>
   api
-    .get<RunsResponse>('/runs', {
-      params: {
-        days: filters.days,
-        limit: filters.limit,
-        ...(filters.projectId ? { projectId: filters.projectId } : {}),
-        ...(filters.status ? { status: filters.status } : {}),
-        ...(filters.trigger ? { trigger: filters.trigger } : {})
-      }
-    })
+    .get<RunsResponse>('/runs', { params: filters, signal })
     .then((r) => r.data);
 
 export const createProject = (name: string) =>

@@ -12,6 +12,8 @@ test('resolveArtifactPath accepts files rooted in the artifact directory', async
     const resolved = await resolveArtifactPath(root, 'run.png');
     assert.equal(resolved.path, await realpath(path.join(root, 'run.png')));
     assert.equal(resolved.size, 5);
+    await writeFile(path.join(root, 'empty.zip'), '');
+    await assert.rejects(resolveArtifactPath(root, 'empty.zip'), /empty/);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -22,9 +24,16 @@ test('resolveArtifactPath rejects traversal and symlinks leaving the root', asyn
   const outside = await mkdtemp(path.join(os.tmpdir(), 'wrighttest-outside-'));
   try {
     await writeFile(path.join(outside, 'secret.zip'), 'secret');
-    await symlink(path.join(outside, 'secret.zip'), path.join(root, 'linked.zip'));
     await assert.rejects(resolveArtifactPath(root, '../secret.zip'));
-    await assert.rejects(resolveArtifactPath(root, 'linked.zip'));
+    const link = path.join(root, 'linked.zip');
+    try {
+      await symlink(path.join(outside, 'secret.zip'), link);
+    } catch (error) {
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      // Directory junctions exercise the same realpath boundary on non-elevated Windows.
+      await symlink(outside, link, 'junction');
+    }
+    await assert.rejects(resolveArtifactPath(root, 'linked.zip'), /outside the configured directory/);
   } finally {
     await rm(root, { recursive: true, force: true });
     await rm(outside, { recursive: true, force: true });

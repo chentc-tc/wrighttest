@@ -77,6 +77,8 @@ import {
 } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
+import ProjectRunHistory from '../components/ProjectRunHistory';
+import RunResultButton from '../components/RunResultButton';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState, ErrorState, PageHeader, StatCard } from '../design-system';
 import { useProjectShell } from '../shell/ProjectShellContext';
@@ -464,7 +466,7 @@ function renderCheckCell(check: ProjectCheck, navigateToCheck: (id: string) => v
   );
 }
 
-const RECENT_RESULTS_GRID_COLUMNS = 'minmax(0, 1.4fr) minmax(85px, 0.9fr) minmax(0, 1.2fr) 76px';
+const RECENT_RESULTS_GRID_COLUMNS = 'minmax(0, 1.4fr) minmax(85px, 0.9fr) minmax(0, 1.2fr) minmax(76px, max-content)';
 
 function renderRecentResultCell(check: ProjectCheck, onOpenCheck: (id: string) => void) {
   return (
@@ -2027,7 +2029,7 @@ export default function ProjectPage() {
                           <div style={{ minWidth: 0 }}>{t('project.check')}</div>
                           <div style={{ minWidth: 0 }}>{t('project.status')}</div>
                           <div style={{ minWidth: 0 }}>{t('project.lastRun')}</div>
-                          <div style={{ minWidth: 0 }}>{t('project.open')}</div>
+                          <div style={{ minWidth: 0 }}>{t('runs.result')}</div>
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {overviewChecks.map((row) => (
@@ -2061,9 +2063,7 @@ export default function ProjectPage() {
                                 )}
                               </div>
                               <div style={{ minWidth: 0 }}>
-                                <Button size="small" onClick={() => openCheck(row.id)}>
-                                  {t('project.open')}
-                                </Button>
+                                {row.latestRun && <RunResultButton runId={row.latestRun.id} />}
                               </div>
                             </div>
                           ))}
@@ -2135,9 +2135,7 @@ export default function ProjectPage() {
                             title: t('project.actions'),
                             render: (_: unknown, row: ProjectCheck) => (
                               <Space>
-                                <Button size="small" onClick={() => openCheck(row.id)}>
-                                  {t('project.openResultAction')}
-                                </Button>
+                                {row.latestRun && <RunResultButton runId={row.latestRun.id} />}
                                 <Button size="small" onClick={() => void handleRunCheck(row.id)}>
                                   {t('project.rerun')}
                                 </Button>
@@ -2220,64 +2218,7 @@ export default function ProjectPage() {
 
           {activeTab === 'runs' && (
             <Col span={24}>
-              <Card style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }} title={t('project.recentResults')}>
-                {latestChecks.some((check) => check.lastRunAt) ? (
-                  <Table<ProjectCheck>
-                    dataSource={latestChecks.filter((check) => check.lastRunAt)}
-                    rowKey="id"
-                    pagination={false}
-                    columns={[
-                      {
-                        title: t('project.check'),
-                        dataIndex: 'name',
-                        render: (_: string, row: ProjectCheck) => (
-                          <Space direction="vertical" size={0}>
-                            <Button type="link" style={{ padding: 0, textAlign: 'left', fontWeight: 600, height: 'auto' }} onClick={() => openCheck(row.id)}>
-                              {row.name}
-                            </Button>
-                            <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.4 }}>
-                              {row.url}
-                            </Text>
-                          </Space>
-                        )
-                      },
-                      {
-                        title: t('project.status'),
-                        render: (_: unknown, row: ProjectCheck) =>
-                          row.lastRunStatus ? <RunStatusBadge status={row.lastRunStatus} /> : <Tag>{t('project.neverRun')}</Tag>
-                      },
-                      {
-                        title: t('project.lastRun'),
-                        render: (_: unknown, row: ProjectCheck) =>
-                          row.lastRunAt ? (
-                            <Space direction="vertical" size={0}>
-                              <Text>{formatRelativeTime(row.lastRunAt, t, locale)}</Text>
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                                {formatDurationLabel(row.lastRunDurationMs)} · {formatShortTimestamp(row.lastRunAt, locale)}
-                              </Text>
-                            </Space>
-                          ) : (
-                            <Text type="secondary">{t('project.never')}</Text>
-                          )
-                      },
-                      {
-                        title: t('project.open'),
-                        render: (_: unknown, row: ProjectCheck) => (
-                          <Button size="small" onClick={() => openCheck(row.id)}>
-                            {t('project.open')}
-                          </Button>
-                        )
-                      }
-                    ]}
-                  />
-                ) : (
-                  <EmptyState
-                    className="wt-empty-state--contained"
-                    title={t('project.noRunsYet')}
-                    description={t('project.runHistoryEmpty')}
-                  />
-                )}
-              </Card>
+              <ProjectRunHistory projectId={shellProject.id} />
             </Col>
           )}
 

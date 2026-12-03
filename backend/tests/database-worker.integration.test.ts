@@ -115,8 +115,9 @@ test('isolated worker run interleaves browser and SQL steps and stores safe resu
     assert.equal(results[10].captured?.variableName, 'QUERY_RESULT');
     assert.equal(results[10].captured?.secret, true);
     assert.equal('value' in results[10].captured!, false);
-    assert.equal(completed?.tracePath, null);
-    assert.equal(results[5].screenshot, null);
+    assert.equal(completed?.tracePath, `${run.id}.zip`);
+    assert.equal(results[5].screenshot, `${run.id}_step6.png`);
+    assert.equal(results.filter((result) => result.screenshot).length, results.length);
     assert.equal(results[2].generated?.variableName, 'USER_ID');
     assert.equal(results[2].generated?.value, 1);
     assert.equal(results[4].captured?.variableName, 'FORM_USER_ID');

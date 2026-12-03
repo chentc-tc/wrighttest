@@ -105,6 +105,9 @@ export async function runRoutes(fastify: FastifyInstance) {
     const end = range?.end ?? artifact.size - 1;
     reply.type(ticket.kind === 'screenshot' ? 'image/png' : 'application/zip')
       .header('Content-Length', String(Math.max(0, end - start + 1)));
+    if (ticket.kind === 'trace') {
+      reply.header('Content-Disposition', `attachment; filename="trace.zip"; filename*=UTF-8''${encodeURIComponent(ticket.runId!)}.zip`);
+    }
     if (range) reply.status(206).header('Content-Range', `bytes ${start}-${end}/${artifact.size}`);
     if (req.method === 'HEAD') {
       await artifact.handle.close();
@@ -150,35 +153,41 @@ export async function runRoutes(fastify: FastifyInstance) {
 
   async function buildTraceMetadata(run: {
     id: string;
-    testId: string;
+    status: string;
+    currentStep: number | null;
+    error: string | null;
     projectId: string;
     userId: string;
     tracePath: string | null;
     traceUnavailableReason: string | null;
   }) {
+    if (run.status === 'PENDING' || run.status === 'RUNNING') {
+      return { available: false, state: run.status === 'PENDING' ? 'pending' : 'recording' };
+    }
     if (!run.tracePath) {
       return {
         available: false,
-        reason:
-          run.traceUnavailableReason ??
-          'Trace was not created because browser context failed before tracing started.'
+        state: 'unavailable',
+        reason: run.traceUnavailableReason ?? (!run.currentStep ? run.error : null) ?? 'No trace was recorded for this run.'
       };
     }
 
     try {
       await resolveArtifactPath(TRACES_DIR, run.tracePath);
-      const downloadUrl = issueArtifactUrl({ userId: run.userId, projectId: run.projectId, kind: 'trace', runId: run.id });
-      return {
-        available: true,
-        downloadUrl,
-        viewerUrl: `/trace-viewer/?trace=${encodeURIComponent(downloadUrl)}`
-      };
     } catch {
       return {
         available: false,
-        reason: run.traceUnavailableReason ?? 'Trace file is missing or could not be read.'
+        state: 'unavailable',
+        reason: 'Trace file is missing or could not be read.'
       };
     }
+    const downloadUrl = issueArtifactUrl({ userId: run.userId, projectId: run.projectId, kind: 'trace', runId: run.id });
+    return {
+      available: true,
+      state: 'available',
+      downloadUrl,
+      viewerUrl: `/trace-viewer/?trace=${encodeURIComponent(downloadUrl)}`
+    };
   }
 
   fastify.post<{ Params: { id: string } }>('/tests/:id/run', async (req, reply) => {
@@ -362,6 +371,7 @@ export async function runRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get<{ Params: { id: string } }>('/runs/:id', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
     const run = await prisma.testRun.findUnique({
       where: { id: req.params.id },
       include: {
@@ -388,10 +398,10 @@ export async function runRoutes(fastify: FastifyInstance) {
       if (typeof filename !== 'string') return '';
       try {
         await resolveArtifactPath(SCREENSHOTS_DIR, filename);
-        return issueArtifactUrl({ userId, projectId: run.test.project.id, kind: 'screenshot', runId: run.id, index });
       } catch {
         return '';
       }
+      return issueArtifactUrl({ userId, projectId: run.test.project.id, kind: 'screenshot', runId: run.id, index });
     }));
     const stepResults = Array.isArray(run.stepResults) ? run.stepResults.map((stepResult) => {
       if (!stepResult || typeof stepResult !== 'object' || Array.isArray(stepResult)) return stepResult;
@@ -399,12 +409,19 @@ export async function runRoutes(fastify: FastifyInstance) {
       const screenshotIndex = screenshotNames.findIndex((name) => name === result.screenshot);
       return {
         ...result,
-        ...(screenshotIndex >= 0 && screenshotUrls[screenshotIndex] ? { screenshot: screenshotUrls[screenshotIndex] } : { screenshot: null })
+        screenshot: screenshotUrls[screenshotIndex] || null,
+        ...(result.screenshot && !screenshotUrls[screenshotIndex] ? { screenshotError: 'Screenshot file is missing or could not be read.' } : {})
       };
     }) : run.stepResults;
+    const frontendUrl = process.env.FRONTEND_URL || process.env.FRONTEND_DEV_URL;
+    const artifactPageBase = frontendUrl && /^https?:\/\//i.test(frontendUrl) && URL.canParse(frontendUrl)
+      ? `${new URL(frontendUrl).origin}/runs/${encodeURIComponent(run.id)}/artifacts/` : undefined;
+    const screenshotIndices = screenshotUrls.flatMap((url, index) => url ? [index] : []);
     return {
       ...publicRun,
-      screenshots: screenshotUrls.filter(Boolean),
+      screenshots: screenshotIndices.map((index) => screenshotUrls[index]),
+      screenshotIndices,
+      artifactPageBase,
       stepResults,
       dataCaseVariables: maskSecretVariables(run.dataCaseVariables),
       variableSnapshot: safeVariableSnapshot(run.variablesSnapshot),
@@ -412,7 +429,7 @@ export async function runRoutes(fastify: FastifyInstance) {
         ...run.environment,
         variables: maskSecretVariables(run.environment.variables)
       } : run.environment,
-      trace: await buildTraceMetadata({ ...run, testId: run.testId, projectId: run.test.project.id, userId })
+      trace: await buildTraceMetadata({ ...run, projectId: run.test.project.id, userId })
     };
   });
 
