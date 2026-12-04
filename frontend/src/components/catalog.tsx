@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Checkbox, Empty, Input, Select, Space, Tree, message } from 'antd';
+import { Checkbox, ConfigProvider, Empty, Input, Select, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
@@ -109,6 +109,10 @@ export function groupChecks(checks: ProjectCheck[]) {
   return [...groups.entries()];
 }
 
+function suiteTreeHeight() {
+  return Math.min(560, Math.max(200, window.innerHeight - 440));
+}
+
 export function SuitePicker({ projectId, checks, selected, onChange, reload, catalog }: {
   projectId: string; checks: ProjectCheck[]; selected: string[]; onChange: (ids: string[]) => void;
   reload: () => Promise<void>; catalog: Directory;
@@ -119,18 +123,24 @@ export function SuitePicker({ projectId, checks, selected, onChange, reload, cat
   const [expanded, setExpanded] = useState<React.Key[]>([]);
   useCatalogUpdates(projectId, catalog.refresh, reload);
   useEffect(() => { void reload(); void catalog.refresh(); }, [reload, catalog.refresh]);
+  const [treeHeight, setTreeHeight] = useState(suiteTreeHeight);
+  useEffect(() => {
+    const resize = () => setTreeHeight(suiteTreeHeight());
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
   const chosen = new Set(selected);
   const visible = checks.filter(t => (!only || chosen.has(t.id)) && (!query || catalog.matches(t, query)));
   const keys: string[] = [];
   function checkbox(label: string, items: ProjectCheck[], leaf = false) {
     const count = items.filter(t => chosen.has(t.id)).length;
-    return <Checkbox checked={count === items.length} indeterminate={count > 0 && count < items.length}
+    return <Checkbox disabled={!items.length} checked={items.length > 0 && count === items.length} indeterminate={count > 0 && count < items.length}
       onClick={e => e.stopPropagation()} onChange={e => {
         const ids = new Set(items.map(t => t.id));
         onChange(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.has(id)));
       }}>
-      <span title={label} style={{ display:'inline-block', maxWidth:'min(46vw,470px)', overflow:'hidden', whiteSpace:'nowrap', textOverflow:'ellipsis', verticalAlign:'middle' }}>{label}</span>
-      {!leaf && <span style={{ color:'#64748b', marginLeft: 10 }}>{count}/{items.length}</span>}
+      <span title={label} className="wt-suite-node-name">{label}</span>
+      {!leaf && <span className="wt-suite-count">{count}/{items.length}</span>}
     </Checkbox>;
   }
   function leaves(items: ProjectCheck[]): DataNode[] {
@@ -139,10 +149,12 @@ export function SuitePicker({ projectId, checks, selected, onChange, reload, cat
   function branch(parent: string | null, items: ProjectCheck[]): DataNode[] {
     return catalog.modules.filter(m => m.parentId === parent).flatMap(m => {
       const rows = items.filter(t => catalog.ancestors(t.moduleId).includes(m.id));
-      if (!rows.length) return [];
+      if (only && !rows.length) return [];
+      const children = branch(m.id, rows);
+      if (query && !rows.length && !children.length && !catalog.path(m.id).toLowerCase().includes(query.trim().toLowerCase())) return [];
       keys.push(m.id);
       return [{ key:m.id, title:checkbox(m.name, rows),
-        children:[...leaves(rows.filter(t => t.moduleId === m.id)), ...branch(m.id, rows)] }];
+        children:[...leaves(rows.filter(t => t.moduleId === m.id)), ...children] }];
     });
   }
   const nodes = branch(null, visible);
@@ -152,12 +164,14 @@ export function SuitePicker({ projectId, checks, selected, onChange, reload, cat
     nodes.push({ key:'none', title:checkbox(catalog.path(null), rest),
       children:leaves(rest) });
   }
-  return <div style={{ marginTop:8 }}>
-    <Space wrap>
+  return <div className="wt-suite-picker">
+    <div className="wt-suite-toolbar">
       <Input.Search allowClear placeholder={l('搜索模块或检查项','Search modules or checks')} value={query} onChange={e => setQuery(e.target.value)} />
       <Checkbox checked={only} onChange={e => setOnly(e.target.checked)}>{l('仅看已选','Selected only')} ({selected.length})</Checkbox>
-    </Space>
-    {nodes.length ? <Tree height={320} blockNode selectable={false} treeData={nodes} style={{marginTop:10}}
-      expandedKeys={query || only || !catalog.modules.length ? keys : expanded} onExpand={setExpanded} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+    </div>
+    {nodes.length ? <ConfigProvider theme={{ components: { Tree: { titleHeight: 34 } } }}>
+      <Tree height={treeHeight} blockNode selectable={false} treeData={nodes}
+      expandedKeys={query || only || !catalog.modules.length ? keys : expanded} onExpand={setExpanded} />
+    </ConfigProvider> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />}
   </div>;
 }

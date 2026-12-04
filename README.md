@@ -324,6 +324,14 @@ Current screenshots are captured from the running application at a consistent 14
 </p>
 <p align="center"><em>Manage the instance interface language and language packs.</em></p>
 
+## Project request headers
+
+Open **Configuration → Request headers**. Owners and editors can add a fixed custom header for an exact HTTP(S) origin such as `https://qa.example.test`. Enter one row per header. Paths, wildcards and browser-controlled headers are unsupported. Changing the destination or header name requires re-entering its value. Configure `DATABASE_CREDENTIALS_ENCRYPTION_KEY` in the root environment before saving a value.
+
+A new browser session loads the enabled project rules once. Checks, suites, schedules, authentication refreshes, validation, recording and Agent browser sessions use the same rules. Each request matches the actual scheme, host and port after URL resolution. Other origins do not inherit headers on redirects. Independent HTTP steps and exported scripts do not include these settings. Existing network and Agent egress restrictions still apply.
+
+Values are encrypted and never returned by the configuration API. Traces may contain original values. Restrict artifact access and sharing accordingly. With rules enabled, the browser uses Chromium and blocks service workers so page requests can be intercepted. The recording subprocess uses Playwright’s recorder API, so test recording when upgrading Playwright.
+
 ## Organizing checks
 
 Use **Checks → New module** for a root module. In either the create or edit dialog, choose an existing parent, leave the field empty, or type a name and select **Create parent** from the dropdown. The path preview shows where both modules will be saved together. The menu on each module lets you add a child, rename or move that module, or delete it. Move checks out of the module and its descendants first. Empty submodules move up one level when their parent is deleted. Duplicate names receive a numeric suffix. Use **Move selected** to assign checks in bulk.

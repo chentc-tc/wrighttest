@@ -1,3 +1,4 @@
+import type { SiteHeader } from './request-headers';
 import '../setup-playwright-env';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -343,7 +344,8 @@ export async function startRecording(
   device?: string,
   projectId?: string,
   userId?: string,
-  storageState?: AuthStorageState
+  storageState?: AuthStorageState,
+  headers: SiteHeader[] = []
 ): Promise<string> {
   if (startingRecording) throw new Error('A recording is already starting.');
   startingRecording = true;
@@ -353,14 +355,14 @@ export async function startRecording(
   const inDocker = Boolean(recorderContainer);
   const recordingDir = inDocker ? path.join(BACKEND_DIR, 'recordings') : TMP_DIR;
   const outputFile = path.join(recordingDir, `${id}.ts`);
-  const storageFile = storageState ? path.join(recordingDir, `${id}.storage.json`) : undefined;
+  const storageFile = storageState && !headers.length ? path.join(recordingDir, `${id}.storage.json`) : undefined;
   const deviceName = resolvePlaywrightDeviceName(device);
   let proc: ChildProcess | undefined;
 
   try {
     await fsPromises.mkdir(recordingDir, { recursive: true, mode: 0o700 });
     if (process.platform !== 'win32') await fsPromises.chmod(recordingDir, 0o700);
-    if (!inDocker) await assertRecordingBrowserAvailable(deviceName);
+    if (!inDocker) await assertRecordingBrowserAvailable(headers.length ? undefined : deviceName);
     await stopActiveSessions();
 
     const resolvedUrl = resolveBrowserUrl(startUrl);
@@ -385,9 +387,12 @@ export async function startRecording(
       ...deviceArgs, ...viewportArgs, ...storageArgs,
       '--output', browserOutputFile, '--', browserUrl
     ];
+    const command = headers.length
+      ? ['scripts/record-with-headers.cjs']
+      : inDocker ? ['scripts/run-docker-recording.cjs', ...codegenArgs] : [PLAYWRIGHT_CLI, ...codegenArgs];
     const args = recorderContainer
-      ? ['exec', '-i', '-w', '/app/backend', recorderContainer, 'node', 'scripts/run-docker-recording.cjs', ...codegenArgs]
-      : [PLAYWRIGHT_CLI, ...codegenArgs];
+      ? ['exec', '-i', '-w', '/app/backend', recorderContainer, 'node', ...command]
+      : command;
     proc = spawn(inDocker ? 'docker' : process.execPath, args, {
       cwd: BACKEND_DIR,
       stdio: 'pipe',
@@ -398,6 +403,12 @@ export async function startRecording(
     proc.stderr?.on('data', (chunk) => logProcessOutput(id, 'stderr', chunk));
     proc.on('error', (error) => console.error(`[Codegen ${id}]`, error));
     proc.stdin?.on('error', (error) => console.error(`[Codegen ${id} stdin]`, error));
+    if (headers.length) {
+      proc.stdin?.write(JSON.stringify({
+        url:browserUrl, outputFile:browserOutputFile, deviceConfig:resolveDeviceConfig(device),
+        device:deviceName, storageState, headers
+      }) + '\n');
+    }
     await waitForRecordingReady(proc, outputFile);
 
     const session: RecordingSession = {

@@ -6,6 +6,7 @@ import {
   CalendarOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
+  GlobalOutlined,
   KeyOutlined,
   PlayCircleOutlined,
   SettingOutlined,
@@ -31,6 +32,7 @@ export const projectMainNavigation: ProjectNavigationItem[] = [
 export const projectConfigurationNavigation: ProjectNavigationItem[] = [
   { key: 'environments', icon: <WalletOutlined /> },
   { key: 'variables', icon: <CodeOutlined /> },
+  { key: 'request-headers', icon: <GlobalOutlined /> },
   { key: 'authentication', icon: <KeyOutlined /> },
   { key: 'connections', icon: <DatabaseOutlined /> },
   { key: 'alerts', icon: <BellOutlined /> },

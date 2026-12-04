@@ -20,6 +20,8 @@ services:
       - x11_socket:/tmp/.X11-unix
       - ./backend/recordings:/recordings
       - ./backend/scripts/run-docker-recording.cjs:/app/backend/scripts/run-docker-recording.cjs:ro
+      - ./backend/scripts/site-headers.cjs:/app/backend/scripts/site-headers.cjs:ro
+      - ./backend/scripts/record-with-headers.cjs:/app/backend/scripts/record-with-headers.cjs:ro
     depends_on:
       novnc:
         condition: service_healthy

@@ -1,3 +1,4 @@
+import { loadRequestHeaders, newProjectPage } from '../services/request-headers';
 import '../setup-playwright-env';
 import { Worker, Job } from 'bullmq';
 import type { Prisma } from '@prisma/client';
@@ -291,9 +292,11 @@ async function runTest(job: Job<TestJobData>) {
       useProjectAuthentication: test.useProjectAuthentication,
       isAuthRefresh
     });
+    const siteHeaders = await loadRequestHeaders(test.projectId);
     browser = await launchChromium();
     context = await browser.newContext({
       ...deviceConfig,
+      ...(siteHeaders.length ? { serviceWorkers: 'block' as const } : {}),
       ...(storageState ? { storageState } : {})
     });
     try {
@@ -303,7 +306,7 @@ async function runTest(job: Job<TestJobData>) {
       traceUnavailableReason = `Could not start tracing: ${errorMessage(error)}`;
     }
 
-    page = await context.newPage();
+    page = await newProjectPage(context, siteHeaders);
 
     for (const [index, rawStep] of steps.entries()) {
       let step = rawStep;

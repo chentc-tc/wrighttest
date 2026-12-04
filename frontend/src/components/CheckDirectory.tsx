@@ -1,7 +1,7 @@
 import { DeleteOutlined, EditOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import axios from 'axios';
-import { Button, Checkbox, Collapse, Empty, Input, Modal, Pagination, Dropdown, Select, Space, Table, Tag, Tree, message } from 'antd';
+import { Button, Collapse, Empty, Input, Modal, Pagination, Dropdown, Select, Space, Table, Tag, Tooltip, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import type { ColumnsType } from 'antd/es/table';
 import type { ProjectCheck } from '../types';
@@ -23,7 +23,6 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
   const current = catalog.folders.get(selected);
   const [expanded, expand] = useState<React.Key[]>(() => JSON.parse(localStorage.getItem(key + ':tree') || '[]'));
   const [groups, setGroups] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(key + ':groups') || '[]'));
-  const [showEmpty, setShowEmpty] = useState(false);
   const [filter, setFilter] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -121,8 +120,7 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
   function tree(parent: string | null): DataNode[] {
     return catalog.modules.filter(m => m.parentId === parent).flatMap(m => {
       const children = tree(m.id);
-      if (!children.length && ((!showEmpty && !counts.has(m.id) && m.id !== selected) ||
-        !catalog.path(m.id).toLowerCase().includes(filter.toLowerCase()))) return [];
+      if (filter && !children.length && !catalog.path(m.id).toLowerCase().includes(filter.toLowerCase())) return [];
       return [{ key:m.id, title:title(m.name, counts.get(m.id) || 0, m), children }];
     });
   }
@@ -154,7 +152,15 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
     const passed = rows.filter(t => t.lastRunStatus === 'PASSED').length;
     const failed = rows.filter(t => t.lastRunStatus === 'FAILED').length;
     return { key:id, label:<Space wrap><strong>{catalog.path(rows[0].moduleId)}</strong><span className="catalog-muted">{rows.length}</span></Space>,
-      extra:<><Tag color="green">{l('通过','Passed')} {passed}</Tag><Tag color={failed ? 'red' : 'default'}>{l('失败','Failed')} {failed}</Tag></>,
+      extra:<Tooltip title={l(
+        '按当前筛选结果统计，每条检查项只看最近一次运行，不限时间。重新运行后以最新状态为准。',
+        'Counts matching checks by their latest run, with no time limit. Each check counts once.'
+      )}>
+        <Space size={8}>
+          <Tag color="green">{l('通过','Passed')} {passed}</Tag>
+          <Tag color={failed ? 'red' : 'default'}>{l('失败','Failed')} {failed}</Tag>
+        </Space>
+      </Tooltip>,
       children: table(rows) };
   });
   return <div className="check-directory">
@@ -165,10 +171,6 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
       <div className="catalog-scroll"><Tree blockNode virtual={false} selectedKeys={[selected]} treeData={nodes} expandedKeys={filter ? catalog.modules.map(m => m.id) : expanded}
         onExpand={ids => { expand(ids); localStorage.setItem(key + ':tree',JSON.stringify(ids)); }}
         onSelect={(_, info) => choose(String(info.node.key))} /></div>
-      <Checkbox className="catalog-empty-toggle" checked={showEmpty} onChange={e => {
-        setShowEmpty(e.target.checked);
-        if (!e.target.checked && current && !counts.has(current.id)) choose('all');
-      }}>{l('显示空模块','Show empty modules')}</Checkbox>
     </aside>
     <section>
       <div className="catalog-toolbar">
@@ -193,7 +195,6 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
       okButtonProps={{disabled:!folder?.name.trim() || (newParent !== undefined && !newParent.trim()) || duplicateParent || duplicateName}} onOk={() => folder && submit(async () => {
         const result = await api.post<Folder>(url + '/modules',{ ...folder, id:folder.id || undefined });
         const saved = result.data;
-        if (!counts.has(saved.id)) setShowEmpty(true);
         setFilter('');
         choose(saved.id);
         const parents = [...new Set([...expanded, ...catalog.ancestors(folder.parentId)])];

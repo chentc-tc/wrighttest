@@ -1,3 +1,4 @@
+import type { SiteHeader } from './request-headers';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -8,7 +9,7 @@ import type { ValidationReport } from './validator';
 import type { AuthStorageState } from './auth-state-storage';
 
 type ValidateRequest = {
-  projectId?: string;
+  headers: SiteHeader[];
   url: string;
   steps: Step[];
   deviceConfig: BrowserContextOptions;
@@ -56,11 +57,12 @@ export async function runValidationInSubprocess(
   url: string,
   steps: Step[],
   device?: string,
-  storageState?: AuthStorageState
+  storageState?: AuthStorageState,
+  headers: SiteHeader[] = []
 ): Promise<ValidationReport> {
   const runnerPath = resolveValidationRunnerPath();
   const input = JSON.stringify({
-    projectId: undefined,
+    headers,
     url,
     steps,
     deviceConfig: resolveDeviceConfig(device),

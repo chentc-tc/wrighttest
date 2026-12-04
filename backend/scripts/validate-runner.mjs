@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import siteHeaders from './site-headers.cjs';
 import { chromium } from 'playwright';
 
 const ALLOWED_LOCATOR_PREFIXES = [
@@ -261,7 +265,7 @@ async function performValidationAction(page, step, selector) {
   }
 }
 
-async function validateSteps(url, steps, deviceConfig, storageState) {
+async function validateSteps(url, steps, deviceConfig, storageState, headers = []) {
   const results = [];
   const canNavigateInitialUrl = !hasUnresolvedVariables(url);
   let pageKnown = canNavigateInitialUrl;
@@ -269,11 +273,20 @@ async function validateSteps(url, steps, deviceConfig, storageState) {
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     ...deviceConfig,
+    ...(headers.length ? { serviceWorkers:'block' } : {}),
     ...(storageState ? { storageState } : {})
   });
-  const page = await context.newPage();
-
+  let tracePath;
   try {
+    if (headers.length) {
+      try {
+        const dir = path.resolve(process.env.TRACES_DIR || './traces');
+        await mkdir(dir, { recursive:true });
+        await context.tracing.start({ screenshots:true, snapshots:true });
+        tracePath = path.join(dir, 'validation-' + randomUUID() + '.zip');
+      } catch { /* Validation can still run if trace storage is unavailable. */ }
+    }
+    const page = await siteHeaders.newProjectPage(context, headers);
     if (canNavigateInitialUrl) {
       await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: 15000 });
     }
@@ -517,12 +530,19 @@ async function validateSteps(url, steps, deviceConfig, storageState) {
       }
     }
 
-    const valid = results.every((result) => result.status === 'ok' || result.status === 'skipped');
-    return { valid, results };
+  } catch (error) {
+    if (!tracePath) throw error;
+    results.push({ index:results.length, status:'action_failed', error:summarizePlaywrightError(error) });
   } finally {
+    if (tracePath) {
+      try { await context.tracing.stop({ path:tracePath }); }
+      catch { tracePath = undefined; }
+    }
     await context.close().catch(() => undefined);
     await browser.close().catch(() => undefined);
   }
+  const valid = results.every((result) => result.status === 'ok' || result.status === 'skipped');
+  return { valid, results, tracePath };
 }
 
 async function readStdin() {
@@ -536,7 +556,7 @@ async function readStdin() {
 async function main() {
   const rawInput = await readStdin();
   const payload = JSON.parse(rawInput);
-  const report = await validateSteps(payload.url, payload.steps ?? [], payload.deviceConfig, payload.storageState);
+  const report = await validateSteps(payload.url, payload.steps ?? [], payload.deviceConfig, payload.storageState, payload.headers);
   process.stdout.write(JSON.stringify(report));
 }
 

@@ -22,6 +22,7 @@
   "project.runs": "Запуски",
   "project.schedules": "Расписания",
   "project.environments": "Окружения",
+  "project.request-headers": "Заголовки запросов",
   "project.authentication": "Аутентификация",
   "project.alerts": "Уведомления",
   "project.settings": "Настройки",

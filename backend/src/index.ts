@@ -25,6 +25,7 @@ import { catalogRoutes } from './routes/catalog';
 import { testRoutes } from './routes/tests';
 import { projectAuthRoutes } from './routes/project-auth';
 import { databaseConnectionRoutes } from './routes/database-connections';
+import { requestHeaderRoutes } from './routes/request-headers';
 import { projectVariableRoutes } from './routes/project-variables';
 import { localizationRoutes } from './routes/localization';
 import { createBrowserSessionRoutes } from './routes/browser-sessions';
@@ -207,6 +208,7 @@ async function start() {
   await fastify.register(environmentRoutes);
   await fastify.register(databaseConnectionRoutes);
   await fastify.register(projectVariableRoutes);
+  await fastify.register(requestHeaderRoutes);
   await fastify.register(channelRoutes);
   await fastify.register(exportRoutes);
   await fastify.register(dashboardRoutes);

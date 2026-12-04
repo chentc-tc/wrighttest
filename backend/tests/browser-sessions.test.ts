@@ -25,6 +25,15 @@ function fakeBrowserHarness() {
         setDefaultTimeout() {},
         setDefaultNavigationTimeout() {},
         async route() {},
+        on() {},
+        async newCDPSession() {
+          return {
+            on(event:string, fn:typeof page.paused) { if (event === 'Fetch.requestPaused') page.paused = fn; },
+            async send(method:string, params:{headers?:unknown}) {
+              if (method === 'Fetch.continueRequest') page.sent.push(params.headers);
+            }
+          };
+        },
         async newPage() { return page; },
         async close() { state.closed = true; }
       } as unknown as BrowserContext;
@@ -36,8 +45,11 @@ function fakeBrowserHarness() {
 
 class FakePage {
   private currentUrl = 'about:blank';
+  sent: unknown[] = [];
+  paused?: (event: {requestId:string;request:{url:string;headers:object}}) => Promise<void>;
   async goto(url: string) {
     if (url.includes('broken')) throw new Error('navigation failed');
+    await this.paused?.({requestId:'test',request:{url,headers:{}}});
     this.currentUrl = url;
   }
   url() { return this.currentUrl; }
@@ -121,6 +133,19 @@ test('egress proxy closes active client sockets during shutdown', async () => {
     client.destroy();
     await proxy.close();
   }
+});
+
+test('Agent session attaches project headers before first navigation and keeps them out of responses', async () => {
+  const harness = fakeBrowserHarness();
+  const manager = new BrowserSessionManager(harness.launch);
+  try {
+    const first = await manager.start('user', 'project', 'https://example.com', [
+      {origin:'https://example.com',name:'X-Fixture',value:'demo-marker'}
+    ]);
+    const next = await manager.navigate(first.id,'user','project','https://example.org');
+    assert.deepEqual(harness.contexts[0].page.sent, [[{name:'X-Fixture',value:'demo-marker'}],undefined]);
+    assert.doesNotMatch(JSON.stringify([first,next]), /demo-marker/);
+  } finally { await manager.closeAll(); }
 });
 
 test('sessions use separate contexts, redact form values, and enforce owner isolation', async () => {

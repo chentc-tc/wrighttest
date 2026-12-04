@@ -1,3 +1,4 @@
+import { newProjectPage, type SiteHeader } from './request-headers';
 import { randomUUID } from 'node:crypto';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import type { Step } from '../types/step';
@@ -55,7 +56,7 @@ export class BrowserSessionManager {
     private readonly now: () => number = Date.now
   ) {}
 
-  async start(userId: string, projectId: string, url: string) {
+  async start(userId: string, projectId: string, url: string, headers: SiteHeader[] = []) {
     const normalizedUrl = validateBrowserUrl(url);
     this.pruneExpired();
     const userCount = [...this.sessions.values()].filter((session) => session.userId === userId).length;
@@ -96,7 +97,7 @@ export class BrowserSessionManager {
       await route.continue();
     });
 
-    const page = await context.newPage();
+    const page = await newProjectPage(context, headers);
     const now = this.now();
     const session: BrowserSession = {
       id: randomUUID(), userId, projectId, context, page, createdAt: now,

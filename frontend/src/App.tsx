@@ -25,6 +25,7 @@ const RunBatchResultPage = lazy(() => import('./pages/RunBatchResultPage'));
 const NotFoundPage = lazy(() => import('./shell/NotFoundPage'));
 const InstanceLanguagePage = lazy(() => import('./pages/InstanceLanguagePage'));
 const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage'));
+const RequestHeadersPage = lazy(() => import('./pages/RequestHeadersPage'));
 const ProjectVariablesPage = lazy(() => import('./pages/ProjectVariablesPage'));
 const SuiteRunResultPage = lazy(() => import('./pages/SuiteRunResultPage'));
 
@@ -113,6 +114,7 @@ function SessionRoutes() {
             <Route path="schedules" element={<ProjectPage />} />
             <Route path="environments" element={<ProjectPage />} />
             <Route path="variables" element={<ProjectVariablesPage />} />
+            <Route path="request-headers" element={<RequestHeadersPage />} />
             <Route path="authentication" element={<ProjectPage />} />
             <Route path="connections" element={<ConnectionsPage />} />
             <Route path="alerts" element={<ProjectPage />} />

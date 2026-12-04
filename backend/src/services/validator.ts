@@ -1,3 +1,4 @@
+import { newProjectPage, type SiteHeader } from './request-headers';
 import { type Page } from 'playwright';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -73,7 +74,8 @@ export async function validateSteps(
   url: string,
   steps: Step[],
   device?: string,
-  storageState?: AuthStorageState
+  storageState?: AuthStorageState,
+  headers: SiteHeader[] = []
 ): Promise<ValidationReport> {
   const results: StepValidationResult[] = [];
   const canNavigateInitialUrl = !hasUnresolvedVariables(url);
@@ -88,11 +90,11 @@ export async function validateSteps(
   const browser = await launchChromium();
   const context = await browser.newContext({
     ...resolveDeviceConfig(device),
+    ...(headers.length ? { serviceWorkers:'block' as const } : {}),
     ...(storageState ? { storageState } : {})
   });
-  const page = await context.newPage();
-
   try {
+    const page = await newProjectPage(context, headers);
     console.log(`[Validator] Using ${getBrowserName()}`);
     // A later capture may prove sensitive; do not create validation artifacts for capture flows.
     if (!steps.some((step) => step.action === 'captureValue' || step.action === 'httpRequest')) {

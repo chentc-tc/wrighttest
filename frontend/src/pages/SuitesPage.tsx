@@ -1,3 +1,4 @@
+import './suites.css';
 import { SuitePicker } from '../components/catalog';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Input, Layout, Modal, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message } from 'antd';
@@ -159,7 +160,7 @@ export default function SuitesPage() {
   return (
     <Layout style={{ minHeight: 'auto', background: 'transparent' }}>
       <AppHeader />
-      <Content className="wt-surface-page" style={{ width: '100%', minWidth: 0 }}>
+      <Content className="wt-surface-page wt-suites" style={{ width: '100%', minWidth: 0 }}>
         <Space direction="vertical" size={24} style={{ width: '100%' }}>
           <PageHeader
             title={t('suites.title')}
@@ -188,13 +189,14 @@ export default function SuitesPage() {
           ) : (
             <Card className="wt-content-surface">
               <Table
+                scroll={{ x: 1020 }}
                 dataSource={suites}
                 rowKey="id"
                 loading={loading}
                 pagination={false}
                 columns={[
-                  { title: t('suites.name'), dataIndex: 'name' },
-                  { title: t('suites.executionMode'), dataIndex: 'executionMode', render: (mode: Suite['executionMode']) => <Tag>{t(mode === 'SEQUENTIAL' ? 'suites.sequential' : 'suites.independent')}</Tag> },
+                  { title: t('suites.name'), dataIndex: 'name', width: '22%' },
+                  { title: t('suites.executionMode'), dataIndex: 'executionMode', width: 130, render: (mode: Suite['executionMode']) => <Tag>{t(mode === 'SEQUENTIAL' ? 'suites.sequential' : 'suites.independent')}</Tag> },
                   {
                     title: t('suites.tests'),
                     render: (_, row) => (
@@ -209,15 +211,18 @@ export default function SuitesPage() {
                   {
                     title: t('suites.schedules'),
                     dataIndex: ['_count', 'schedules'],
+                    width: 110,
                     render: (value: number | undefined) => <Tag color="purple">{value ?? 0}</Tag>
                   },
                   {
                     title: t('suites.updated'),
                     dataIndex: 'updatedAt',
+                    width: 176,
                     render: (value: string) => formatTime(value, i18n.language)
                   },
                   {
                     title: t('suites.actions'),
+                    width: 252,
                     render: (_, row) => canWriteProject ? (
                       <Space onClick={(event) => event.stopPropagation()}>
                         <Button icon={<PlayCircleOutlined />} size="small" type="primary" onClick={() => void handleRun(row.id)}>
@@ -247,16 +252,18 @@ export default function SuitesPage() {
         onOk={() => void handleSave()}
         onCancel={() => setModalOpen(false)}
         confirmLoading={saving}
-        width={840}
+        className="wt-suite-editor"
+        style={{ top: 'clamp(16px, 5vh, 56px)' }}
+        width="min(1160px, 94vw)"
       >
-        <Space direction="vertical" style={{ width: '100%' }} size={16}>
+        <Space direction="vertical" style={{ width: '100%' }} size={22}>
           <div>
-            <Text type="secondary">{t('suites.suiteName')}</Text>
+            <Text strong className="wt-suite-label">{t('suites.suiteName')}</Text>
             <Input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('suites.namePlaceholder')} />
           </div>
 
           <div>
-            <Text type="secondary">{t('suites.selectTests')}</Text>
+            <Text strong className="wt-suite-label">{t('suites.selectTests')}</Text>
             {modalOpen && <SuitePicker catalog={catalog} checks={projectTests} projectId={project.id} reload={reloadProject} selected={selectedTestIds}
               onChange={ordered => {
                 setSelectedTestIds(ordered);
@@ -266,8 +273,8 @@ export default function SuitesPage() {
           </div>
 
           <div>
-            <Text type="secondary">{t('suites.executionMode')}</Text>
-            <Radio.Group value={executionMode} onChange={(event) => setExecutionMode(event.target.value)} style={{ display: 'flex', gap: 16, marginTop: 8 }}>
+            <Text strong className="wt-suite-label">{t('suites.executionMode')}</Text>
+            <Radio.Group value={executionMode} onChange={(event) => setExecutionMode(event.target.value)} style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
               <Radio value="INDEPENDENT">{t('suites.independent')}</Radio>
               <Radio value="SEQUENTIAL">{t('suites.sequential')}</Radio>
             </Radio.Group>

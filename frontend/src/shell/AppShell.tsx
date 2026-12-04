@@ -31,7 +31,7 @@ const SIDEBAR_STORAGE_KEY = 'wt_sidebar_collapsed';
 export default function AppShell() {
   const navigate = useNavigate();
   const { isSystemAdmin } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const isProjectsPage = Boolean(useMatch('/projects'));
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -70,6 +70,7 @@ export default function AppShell() {
   const location = useLocation();
   const editing = useMatch('/tests/:testId/edit');
   const projectRoute = useMatch('/projects/:projectId/*');
+  const wideContent = isProjectsPage || ['checks', 'suites'].includes(projectRoute?.params['*'] ?? '');
   const routeId = projectRoute?.params.projectId ?? (editing ? location.state?.fromProjectId : undefined);
   const summary = routeId ? projects.find(item => item.id === routeId) : undefined;
   const project = activeProject ?? (summary ? {
@@ -162,7 +163,7 @@ export default function AppShell() {
                   key={item.key}
                   compact={compact}
                   to={`/projects/${project.id}/${item.key}`}
-                  label={t(`project.${item.key}`)}
+                  label={item.key === 'request-headers' && i18n.language.startsWith('zh') ? '请求头' : t(`project.${item.key}`)}
                   icon={item.icon}
                   onNavigate={() => setDrawerOpen(false)}
                 />
@@ -237,7 +238,7 @@ export default function AppShell() {
             </Link>
             <UserMenu tone="light" compact />
           </header>
-          <Content className={location.pathname.endsWith('/checks') ? 'wt-app-shell__content wt-app-shell__content--checks' : 'wt-app-shell__content'}>
+          <Content className={wideContent ? 'wt-app-shell__content wt-app-shell__content--wide' : 'wt-app-shell__content'}>
             <Suspense fallback={<LoadingState rows={5} />}>
               <Outlet />
             </Suspense>

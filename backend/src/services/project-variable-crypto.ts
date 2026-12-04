@@ -37,6 +37,14 @@ function decrypt(value: string, aad: string) {
   }
 }
 
+export function encryptHeader(value: string, projectId: string, origin: string, name: string) {
+  return encrypt(value, JSON.stringify(['request-header-v1', projectId, origin, name]));
+}
+
+export function decryptHeader(row: { encryptedValue: string; projectId: string; origin: string; normalizedName: string }) {
+  return decrypt(row.encryptedValue, JSON.stringify(['request-header-v1', row.projectId, row.origin, row.normalizedName])) as string;
+}
+
 export function encryptProjectVariableValue(value: unknown) {
   return encrypt(value, 'wrighttest:project-variable:v1');
 }

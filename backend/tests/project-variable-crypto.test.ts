@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  decryptHeader, encryptHeader,
   decryptProjectVariableValue,
   decryptRunVariablesSnapshot,
   encryptProjectVariableValue,
@@ -8,6 +9,23 @@ import {
 } from '../src/services/project-variable-crypto';
 
 const KEY = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+
+test('request header encryption binds values to project, origin and name', () => {
+  const previousKey = process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY;
+  process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY = KEY;
+  try {
+    const row = {projectId:'example', origin:'https://example.test', normalizedName:'x-fixture'};
+    const encryptedValue = encryptHeader('fixture-value',row.projectId,row.origin,row.normalizedName);
+    assert.ok(!encryptedValue.includes('fixture-value'));
+    assert.equal(decryptHeader({...row,encryptedValue}), 'fixture-value');
+    for (const change of [{projectId:'other'}, {origin:'http://example.test'}, {normalizedName:'x-other'}]) {
+      assert.throws(() => decryptHeader({...row,...change,encryptedValue}));
+    }
+  } finally {
+    if (previousKey === undefined) delete process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY;
+    else process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY = previousKey;
+  }
+});
 
 test('project variable secrets use authenticated encryption and reject tampering', () => {
   const previousKey = process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY;

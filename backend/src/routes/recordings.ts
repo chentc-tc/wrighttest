@@ -1,3 +1,4 @@
+import { loadRequestHeaders } from '../services/request-headers';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
@@ -64,7 +65,8 @@ export async function recordingRoutes(fastify: FastifyInstance) {
         result.data.device,
         result.data.projectId,
         userId,
-        storageState
+        storageState,
+        await loadRequestHeaders(result.data.projectId)
       );
       return reply.status(201).send({ sessionId, status: 'active' });
     } catch (err) {

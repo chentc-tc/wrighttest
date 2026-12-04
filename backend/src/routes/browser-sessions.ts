@@ -1,3 +1,4 @@
+import { loadRequestHeaders } from '../services/request-headers';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { BrowserSessionError, BrowserSessionManager } from '../services/browser-sessions';
@@ -24,7 +25,7 @@ export function createBrowserSessionRoutes(manager = new BrowserSessionManager()
       const { userId } = getAuthUser(request);
       try {
         await requireProjectRole(parsed.data.projectId, userId, ['OWNER', 'EDITOR']);
-        return reply.status(201).send(await manager.start(userId, parsed.data.projectId, parsed.data.url));
+        return reply.status(201).send(await manager.start(userId, parsed.data.projectId, parsed.data.url, await loadRequestHeaders(parsed.data.projectId)));
       } catch (error) { return sendError(reply, error); }
     });
 

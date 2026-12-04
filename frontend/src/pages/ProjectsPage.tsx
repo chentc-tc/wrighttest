@@ -233,9 +233,9 @@ export default function ProjectsPage() {
           </Button>
         ]}
       />
-      <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1560, width: '100%', margin: '0 auto' }}>
+      <Content className="wt-surface-page" style={{ width: '100%', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: 24, alignItems: 'stretch', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 860px', minWidth: 0 }}>
+          <div style={{ flex: '1 1 1120px', minWidth: 0 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <Title level={2} style={{ margin: 0 }}>{t('projects.title')}</Title>
@@ -455,7 +455,7 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          <div style={{ flex: '0 0 360px', maxWidth: 360, width: '100%' }}>
+          <div style={{ flex: '1 1 340px', minWidth: 0, maxWidth: 'min(100%, 400px)' }}>
             <Card
               className="wt-content-surface"
               style={{

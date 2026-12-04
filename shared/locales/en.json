@@ -22,6 +22,7 @@
   "project.runs": "Runs",
   "project.schedules": "Schedules",
   "project.environments": "Environments",
+  "project.request-headers": "Request headers",
   "project.authentication": "Authentication",
   "project.alerts": "Alerts",
   "project.settings": "Settings",

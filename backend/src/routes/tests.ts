@@ -1,3 +1,4 @@
+import { loadRequestHeaders } from '../services/request-headers';
 import { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -249,7 +250,8 @@ export async function testRoutes(fastify: FastifyInstance) {
         result.data.url,
         result.data.steps,
         result.data.device,
-        storageState
+        storageState,
+        await loadRequestHeaders(result.data.projectId)
       );
       const { tracePath, ...safeReport } = report;
       let traceUrl: string | undefined;
