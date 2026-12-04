@@ -6,7 +6,7 @@ Integration-ready content for the public WrightTest website. The website source 
 
 ### AI-assisted UI testing, connected to WrightTest
 
-Use a compatible local or remote MCP client to explore public pages, create Playwright browser checks, group them into suites, and inspect real run results.
+Use Codex, Claude Desktop, or another stdio-compatible MCP client to explore public pages, create Playwright browser checks, group them into suites, and inspect real run results.
 
 Primary CTA: **Connect WrightTest MCP**
 
@@ -24,7 +24,7 @@ AI-assisted generation is performed by the connected AI client. WrightTest does 
 
 ## 3. How it works
 
-1. Connect a local stdio client or your team's shared HTTPS MCP endpoint.
+1. Connect a local stdio MCP client using a WrightTest API token.
 2. Select a project and ask the AI client to inspect a public URL.
 3. Review the proposed scenarios and evidence-backed assertions.
 4. Approve any requested action with possible external effects.
@@ -47,12 +47,13 @@ Runs are queued asynchronously. The client polls for terminal status and reads p
 
 ## 7. Connect
 
-Use your personal WrightTest API token to configure a local `wrighttest` stdio server or connect to your team's Streamable HTTP endpoint.
+Install the MCP package from the WrightTest repository, create a personal API token in the user menu, store it in an operating-system secret manager, and configure the local `wrighttest` stdio server in Codex or Claude Desktop.
 
 CTA: **Read the MCP installation guide** → `https://github.com/AlexFilippov-it/wrighttest/blob/main/docs/mcp-server.md`
 
 ## 8. Security and limitations
 
+- Local stdio transport only; no public remote MCP endpoint is enabled.
 - Browser sessions are clean and unauthenticated; private/internal destinations and redirects are blocked.
 - Password, token, and credential-like fields cannot be filled.
 - Actions that may submit, delete, purchase, publish, send, or otherwise affect external state require explicit user approval.

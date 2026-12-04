@@ -1,28 +1,8 @@
 # WrightTest MCP Server
 
-WrightTest provides a local **stdio** server and an optional remote **Streamable HTTP** service at `/mcp`. Both expose the same 34 tools and delegate tool calls to the authenticated WrightTest API, where project roles and check execution are enforced.
+The local **stdio** MCP server exposes 34 tools and calls the WrightTest HTTP API with a personal token. The backend enforces project roles and runs browser jobs.
 
-## Connect a team over HTTPS
-
-In the production root `.env`, set `WRIGHTTEST_MCP_PUBLIC_URL` to `https://<your-wrighttest-domain>/mcp` and set `WRIGHTTEST_MCP_PORT` to an available port. Use the WrightTest domain so run artifact links work through the same gateway. Add `docker-compose.mcp.yml` to the same Compose project as the running backend. For a source deployment with the production override, run:
-
-```sh
-docker compose -f docker-compose-prod.yml -f docker-compose.mcp.yml up -d --build --no-deps mcp
-```
-
-For a Docker Hub deployment, use `docker-compose.hub.yml` as the base file. The MCP adapter still builds from this checkout. In a host deployment, build with `npm run build -w mcp-server`, set `WRIGHTTEST_URL` to the backend API base, and run `node --env-file=.env mcp-server/dist/http-index.js` from the root with Node.js 22 or newer.
-
-The service binds to loopback on the host. In your existing HTTPS gateway, forward `/mcp` to `http://127.0.0.1:<WRIGHTTEST_MCP_PORT>` without stripping the path or `Authorization` header. For a gateway running on the same Compose network, use `mcp:<WRIGHTTEST_MCP_PORT>` as the upstream. The service uses stateless POST requests with JSON responses. Browser-origin requests must come from the WrightTest origin or an HTTPS origin listed in `WRIGHTTEST_MCP_ALLOWED_ORIGINS`.
-
-Each colleague creates an API token in the **production** WrightTest account and configures their Agent to send `Authorization: Bearer <their-token>` to the shared URL. A project Viewer can list and inspect checks and results. Owners and Editors can also create and update checks and queue runs. For Codex, use a local environment variable for the token:
-
-```toml
-[mcp_servers.wrighttest]
-url = "https://wrighttest.example/mcp"
-bearer_token_env_var = "WRIGHTTEST_API_TOKEN"
-```
-
-After connecting, ask the Agent to call `list_projects` and `list_checks` for a read-only verification.
+For a remote installation, set `WRIGHTTEST_URL` to the backend API base URL. Use HTTPS or a local SSH tunnel to the backend. When using the frontend reverse proxy, include its `/api` prefix. Keep `WRIGHTTEST_API_TOKEN` in the local credential manager. Verify the connection with `list_projects`.
 
 ## Tool and API map
 

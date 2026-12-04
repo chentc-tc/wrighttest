@@ -30,7 +30,7 @@
 - **Projects and roles** - organize checks, environments, schedules, alerts, and history; assign Owner, Editor, and read-only Viewer access
 - **Dashboard** - review run health, pass rates, recent failures, and flaky checks
 - **[Interface languages](#-interface-languages)** - switch the instance-wide interface between English and Russian under **System → Language**, or install administrator-managed JSON language packs
-- **AI-assisted test generation through MCP** - connect a local stdio client or deploy a shared Streamable HTTP endpoint. Agents can explore public pages, create Checks and Suites, and inspect run results with the user's existing project permissions.
+- **AI-assisted test generation through MCP** - connect a local stdio client. Agents can explore public pages, create Checks and Suites, and inspect run results with the user's existing project permissions.
 
 ## How WrightTest compares
 
@@ -404,7 +404,7 @@ The built-in English and Russian catalogs are checked by `npm run i18n:check`. E
 
 ## 🔌 MCP Server
 
-WrightTest supports local stdio and an optional Streamable HTTP `/mcp` service. Both use personal API tokens and the same backend API, project roles, and isolated browser sessions. Teams can deploy one HTTPS endpoint for MCP clients that support Bearer token authentication.
+WrightTest provides a local stdio MCP server. It calls the local or remote WrightTest API using a personal token. The backend enforces project permissions and runs browser sessions.
 
 See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 34 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
 
@@ -485,7 +485,7 @@ The existing manual editor and Playwright worker remain the core execution path.
 
 ```text
 External AI Client (Codex / Claude)
-              │ stdio or Streamable HTTP
+              │ stdio MCP · user API token
               ▼
        WrightTest MCP Server
               │ authenticated HTTP API
