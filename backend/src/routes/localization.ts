@@ -41,7 +41,14 @@ function readSharedCatalog(filename: string) {
 }
 
 const englishMessages = readSharedCatalog('en.json');
-const russianMessages = readSharedCatalog('ru-RU.json');
+const builtInNames = new Map([['en', 'English'], ['zh-CN', '简体中文'], ['ru-RU', 'Русский']]);
+const builtInTranslations = new Map<string, TranslationMap>();
+for (const locale of builtInNames.keys()) {
+  if (locale === 'en') continue;
+  const catalog = readSharedCatalog(locale + '.json');
+  builtInTranslations.set(locale, Object.fromEntries(Object.entries(catalog).map(([key, translation]) =>
+    [key, { translation, sourceHash: getCurrentSourceHash(key) }])));
+}
 
 function sourceHash(value: string) {
   return createHash('sha256').update(value).digest('hex');
@@ -89,7 +96,7 @@ async function ensureInstanceSettings() {
   return prisma.instanceSettings.upsert({
     where: { id: 1 },
     update: {},
-    create: { id: 1, activeLocale: 'en' }
+    create: { id: 1, activeLocale: 'zh-CN' }
   });
 }
 
@@ -199,13 +206,10 @@ export async function localizationRoutes(fastify: FastifyInstance) {
       prisma.languagePack.findMany({ orderBy: { locale: 'asc' } })
     ]);
     const packs = new Map(installed.map((pack) => [pack.locale, pack]));
-    const builtins = ['en', 'ru-RU'].map((locale) => {
+    const builtins = Array.from(builtInNames, ([locale, displayName]) => {
       const pack = packs.get(locale);
       const translations = getTranslationMap(pack?.translations);
-      const builtinTranslations = locale === 'ru-RU'
-        ? Object.fromEntries(Object.entries(russianMessages).map(([key, translation]) => [key, { translation, sourceHash: getCurrentSourceHash(key) }])) as TranslationMap
-        : Object.create(null) as TranslationMap;
-      const effective = { ...builtinTranslations, ...translations };
+      const effective = { ...builtInTranslations.get(locale), ...translations };
       const missing = Object.keys(englishMessages).filter((key) => !effective[key]?.translation.trim());
       const stale = Object.keys(englishMessages).filter((key) => {
         const entry = translations[key];
@@ -213,7 +217,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
       });
       return {
         locale,
-        displayName: locale === 'en' ? 'English' : 'Русский',
+        displayName,
         isBuiltIn: true,
         hasCustomPack: Boolean(pack),
         translated: locale === 'en' ? Object.keys(englishMessages).length : Object.keys(englishMessages).length - missing.length,
@@ -224,7 +228,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
     });
 
     const customPacks = installed
-      .filter((pack) => !['en', 'ru-RU'].includes(pack.locale))
+      .filter((pack) => !builtInNames.has(pack.locale))
       .map((pack) => {
         const translations = getTranslationMap(pack.translations);
         const translated = Object.values(translations).filter((entry) => entry.translation.trim()).length;
@@ -262,10 +266,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
     if (!canonicalLocale || canonicalLocale === 'en') return reply.status(400).send({ error: 'Invalid locale' });
     const pack = await prisma.languagePack.findUnique({ where: { locale: canonicalLocale } });
     const customTranslations = getTranslationMap(pack?.translations);
-    const builtinTranslations = canonicalLocale === 'ru-RU'
-      ? Object.fromEntries(Object.entries(russianMessages).map(([key, translation]) => [key, { translation, sourceHash: getCurrentSourceHash(key) }])) as TranslationMap
-      : Object.create(null) as TranslationMap;
-    return buildLocaleFile(canonicalLocale, { ...builtinTranslations, ...customTranslations }, true);
+    return buildLocaleFile(canonicalLocale, { ...builtInTranslations.get(canonicalLocale), ...customTranslations }, true);
   });
 
   fastify.post('/instance/locales/validate', async (request, reply) => {
@@ -325,7 +326,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
       await tx.instanceSettings.upsert({
         where: { id: 1 },
         update: {},
-        create: { id: 1, activeLocale: 'en' }
+        create: { id: 1, activeLocale: 'zh-CN' }
       });
       return saved;
     });
@@ -339,7 +340,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
     if (!body.success) return reply.status(400).send({ error: body.error.flatten() });
     const locale = getLocale(body.data.locale);
     if (!locale || locale !== body.data.locale) return reply.status(400).send({ error: 'Invalid locale' });
-    const hasBuiltIn = locale === 'en' || locale === 'ru-RU';
+    const hasBuiltIn = builtInNames.has(locale);
     const hasCustom = await prisma.languagePack.findUnique({ where: { locale }, select: { locale: true } });
     if (!hasBuiltIn && !hasCustom) return reply.status(400).send({ error: 'Language pack is not installed' });
     const settings = await prisma.instanceSettings.upsert({
@@ -353,7 +354,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
   fastify.delete('/instance/locales/:locale', async (request, reply) => {
     if (!await requireInstanceAdmin(request, reply)) return;
     const { locale } = request.params as { locale: string };
-    if (['en', 'ru-RU'].includes(locale)) return reply.status(400).send({ error: 'Built-in languages cannot be deleted' });
+    if (builtInNames.has(locale)) return reply.status(400).send({ error: 'Built-in languages cannot be deleted' });
     const pack = await prisma.languagePack.findUnique({ where: { locale } });
     if (!pack) return reply.status(404).send({ error: 'Language pack not found' });
     const settings = await ensureInstanceSettings();

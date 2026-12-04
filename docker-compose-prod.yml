@@ -111,6 +111,8 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
       args:
+        # This host has a local Nginx runtime compatible with its CentOS 7 kernel.
+        FRONTEND_RUNTIME_IMAGE: ${WRIGHTTEST_FRONTEND_RUNTIME_IMAGE:-wrighttest-frontend:0.4.0-centos7}
         VITE_BACKEND_URL: /api
         VITE_NOVNC_URL: /novnc
         VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
@@ -127,7 +129,7 @@ services:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
       interval: 30s
       timeout: 5s
       retries: 3

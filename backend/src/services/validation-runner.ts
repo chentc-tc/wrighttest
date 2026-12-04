@@ -46,7 +46,7 @@ function buildValidationEnv(traceDir?: string) {
     FRONTEND_DEV_URL: process.env.FRONTEND_DEV_URL,
     SCREENSHOTS_DIR: process.env.SCREENSHOTS_DIR,
     TRACES_DIR: traceDir ?? process.env.TRACES_DIR,
-    PLAYWRIGHT_BROWSERS_PATH: '0',
+    PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? '0',
     NODE_OPTIONS: '',
     LD_LIBRARY_PATH: '',
     LD_PRELOAD: ''

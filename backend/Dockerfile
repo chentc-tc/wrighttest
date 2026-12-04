@@ -26,15 +26,14 @@ COPY backend/ ./backend/
 COPY .env.example .env
 
 ENV DATABASE_URL=postgresql://postgres:postgres@localhost:5432/playwright_testing
-ENV PLAYWRIGHT_BROWSERS_PATH=0
+# Reuse the browsers shipped with the matching Playwright image.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 RUN cd backend && npx prisma generate
-RUN cd backend && npx tsc -p tsconfig.json
-RUN cd backend && npx playwright install chromium webkit
-
-RUN mkdir -p /app/backend/screenshots /app/backend/traces
+# Keep dist/src stable and resolve the shared JSON imports relative to compiled files.
+RUN cd backend && npx tsc -p tsconfig.json --rootDir . && ln -s ../shared shared && test -f dist/src/index.js
+RUN cd backend && node -e "const { chromium, webkit } = require('playwright'); const fs = require('node:fs'); for (const browser of [chromium, webkit]) fs.accessSync(browser.executablePath(), fs.constants.X_OK); require('./dist/src/utils/devices'); require('./dist/src/services/request-headers')"
 
 EXPOSE 3000
 
-# TypeScript output lives under dist/src because the backend tsconfig compiles from src/.
-CMD sh -c "cd backend && npx prisma migrate deploy && npx prisma db seed && node dist/src/index.js"
+CMD ["sh", "-c", "cd backend && npx prisma migrate deploy && npx prisma db seed && exec node dist/src/index.js"]

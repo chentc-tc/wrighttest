@@ -1,6 +1,7 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import englishMessages from '../../../shared/locales/en.json';
+import chineseMessages from '../../../shared/locales/zh-CN.json';
 import russianMessages from '../../../shared/locales/ru-RU.json';
 import { BACKEND_URL } from '../utils/runtimeConfig';
 
@@ -11,7 +12,7 @@ export type PublicLocale = {
 
 let activeLocaleRequest: Promise<PublicLocale> | null = null;
 const LOCALE_CACHE_KEY = `wt_public_locale:${BACKEND_URL}`;
-const builtInMessages: Record<string, Record<string, string>> = { en: englishMessages, 'ru-RU': russianMessages };
+const builtInMessages: Record<string, Record<string, string>> = { en: englishMessages, 'zh-CN': chineseMessages, 'ru-RU': russianMessages };
 
 function isPublicLocale(value: unknown): value is PublicLocale {
   if (!value || typeof value !== 'object') return false;
@@ -49,9 +50,10 @@ void i18n.use(initReactI18next).init({
   resources: {
     en: { translation: englishMessages },
     'ru-RU': { translation: russianMessages },
+    'zh-CN': { translation: chineseMessages },
     ...(cachedLocale ? { [cachedLocale.activeLocale]: { translation: localeBundle(cachedLocale) } } : {})
   },
-  lng: cachedLocale?.activeLocale ?? 'en',
+  lng: cachedLocale?.activeLocale ?? 'zh-CN',
   fallbackLng: 'en',
   load: 'currentOnly',
   keySeparator: false,

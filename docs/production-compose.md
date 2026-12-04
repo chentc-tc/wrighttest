@@ -12,6 +12,8 @@ PostgreSQL 与 Redis 只在 Compose 网络内提供服务，原生 VNC 不发布
 
 ## 根目录配置
 
+这台 CentOS 7 服务器的生产前端复用本机镜像 `wrighttest-frontend:0.4.0-centos7`。构建前用 `docker image inspect wrighttest-frontend:0.4.0-centos7 --format '{{.Id}}'` 核对本机镜像。迁移到其他主机时，请先导入该镜像，或用 `WRIGHTTEST_FRONTEND_RUNTIME_IMAGE` 指定已验证兼容、提供 Nginx 和 curl 的运行镜像。开发环境默认仍用 nginx:alpine。
+
 本地开发继续使用根目录 .env。生产部署只上传源码部署包，解压到独立的新目录，保留服务器原目录和 .env。不要上传开发机的 .env。
 
 生产命令先读取原生产 .env，再加载包内的 .env.prod.example。后者只设置 Compose 文件、网络和镜像标签，不包含凭据。如需自定义，可将模板另存为 .env.prod 并相应调整命令。新安装需单独准备生产 .env，至少设置 POSTGRES_PASSWORD、ADMIN_PASSWORD、JWT_SECRET 和 DATABASE_CREDENTIALS_ENCRYPTION_KEY。

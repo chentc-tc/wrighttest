@@ -76,6 +76,15 @@ async function main() {
   const password = process.env.ADMIN_PASSWORD ?? 'changeme';
   const adminEmails = unique([defaultEmail, FALLBACK_ADMIN_EMAIL]);
 
+  // The original localization migration inserts an English row even on an empty database.
+  // Choose Chinese only at first initialization, before any accounts have been seeded.
+  if (!(await prisma.user.findFirst({ select: { id: true } }))) {
+    await prisma.instanceSettings.updateMany({
+      where: { id: 1, activeLocale: 'en' },
+      data: { activeLocale: 'zh-CN' }
+    });
+  }
+
   for (const email of adminEmails) {
     await seedAdminUser(email, password);
   }

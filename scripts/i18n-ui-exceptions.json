@@ -6,6 +6,7 @@
     "pages/SchedulesPage.tsx": "Legacy page no longer registered in the application routes."
   },
   "literals": {
+    "X-Custom-Header": "Example HTTP header name in the request header form.",
     "WrightTest": "Product name / brand.",
     "ru-RU, de-DE, fr-FR": "Example locale identifiers in a locale input.",
     "Welcome back": "Sample page title used as test data in an editor placeholder.",

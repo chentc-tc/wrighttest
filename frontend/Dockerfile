@@ -1,3 +1,4 @@
+ARG FRONTEND_RUNTIME_IMAGE=nginx:alpine
 FROM node:20-alpine AS builder
 
 WORKDIR /app
@@ -18,7 +19,7 @@ ENV VITE_NOVNC_URL=$VITE_NOVNC_URL
 
 RUN cd frontend && npx vite build
 
-FROM nginx:alpine
+FROM ${FRONTEND_RUNTIME_IMAGE}
 
 ARG VERSION=dev
 ARG VCS_REF=unknown
@@ -34,6 +35,8 @@ LABEL org.opencontainers.image.title="WrightTest Frontend" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 
+# The legacy runtime may load conf.d directly instead of rendering templates.
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chmod=755 frontend/docker-entrypoint.d/10-runtime-config.sh /docker-entrypoint.d/10-runtime-config.sh
 COPY --from=builder /app/frontend/dist /usr/share/nginx/html

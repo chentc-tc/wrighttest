@@ -9,6 +9,7 @@ const ts = require('typescript');
 const localeDir = path.join(root, 'shared/locales');
 const sourceDir = path.join(root, 'frontend/src');
 const source = JSON.parse(fs.readFileSync(path.join(localeDir, 'en.json'), 'utf8'));
+const chinese = JSON.parse(fs.readFileSync(path.join(localeDir, 'zh-CN.json'), 'utf8'));
 const russian = JSON.parse(fs.readFileSync(path.join(localeDir, 'ru-RU.json'), 'utf8'));
 const exceptions = JSON.parse(fs.readFileSync(path.join(root, 'scripts/i18n-ui-exceptions.json'), 'utf8'));
 const errors = [];
@@ -27,11 +28,18 @@ function collectFiles(directory) {
 
 for (const [key, value] of Object.entries(source)) {
   if (typeof value !== 'string' || !value.trim()) errors.push(`English source is empty or invalid: ${key}`);
+  if (typeof chinese[key] !== 'string' || !chinese[key].trim()) errors.push(`Chinese translation is missing or empty: ${key}`);
+  else if (JSON.stringify(variables(value)) !== JSON.stringify(variables(chinese[key]))) {
+    errors.push(`Chinese interpolation variables differ: ${key}`);
+  }
   if (!(key in russian)) errors.push(`Russian translation is missing: ${key}`);
   else if (typeof russian[key] !== 'string' || !russian[key].trim()) errors.push(`Russian translation is empty or invalid: ${key}`);
   else if (JSON.stringify(variables(value)) !== JSON.stringify(variables(russian[key]))) {
     errors.push(`Interpolation variables differ: ${key}`);
   }
+}
+for (const key of Object.keys(chinese)) {
+  if (!(key in source)) errors.push(`Chinese catalog has an unknown key: ${key}`);
 }
 for (const key of Object.keys(russian)) {
   const pluralBase = key.replace(/_(zero|one|two|few|many|other)$/, '');
@@ -145,5 +153,5 @@ if (errors.length) {
   for (const error of errors) console.error(`- ${error}`);
   process.exitCode = 1;
 } else {
-  console.log(`Locale check passed: ${Object.keys(source).length} English/Russian messages, interpolation, usage, and UI literal scan are consistent.`);
+  console.log(`Locale check passed: ${Object.keys(source).length} English/Chinese/Russian messages, interpolation, usage, and UI literal scan are consistent.`);
 }
