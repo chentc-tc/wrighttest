@@ -348,7 +348,7 @@ export default function SchedulesPage() {
   };
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 55%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1280, width: '100%', margin: '0 auto' }}>
         <Row gutter={[24, 24]}>
@@ -553,7 +553,7 @@ export default function SchedulesPage() {
                 }
               }}
             />
-            <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#fafafa', border: '1px solid #f0f0f0' }}>
+            <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: 'var(--wt-color-surface-hover)', border: '1px solid var(--wt-color-border)' }}>
               <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
                 Cron expression
               </Text>

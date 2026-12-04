@@ -39,7 +39,7 @@
 }
 
 .wt-sql-info-icon {
-  color: #8c96a5;
+  color: var(--wt-color-muted);
   cursor: help;
 }
 
@@ -82,7 +82,7 @@
 }
 
 .wt-connection-card__details dt {
-  color: #667085;
+  color: var(--wt-color-muted);
   font-size: 12px;
 }
 
@@ -114,7 +114,7 @@
 
   .wt-connection-modal .ant-modal-footer {
     flex: 0 0 auto;
-    background: #fff;
+    background: var(--wt-color-surface);
   }
 }
 
@@ -127,14 +127,14 @@
 
 .wt-sql-editor {
   overflow: hidden;
-  border: 1px solid #d9dfe7;
+  border: 1px solid var(--wt-color-border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--wt-color-surface);
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .wt-sql-editor:focus-within {
-  border-color: #4096ff;
+  border-color: var(--wt-color-primary);
   box-shadow: 0 0 0 2px rgb(22 119 255 / 12%);
 }
 
@@ -149,12 +149,12 @@
 }
 
 .wt-sql-editor .cm-gutters {
-  background: #f7f8fa;
-  border-right-color: #edf0f3;
+  background: var(--wt-color-surface-hover);
+  border-right-color: var(--wt-color-border);
 }
 
 .wt-sql-editor .cm-placeholder {
-  color: #8c96a5;
+  color: var(--wt-color-muted);
   font-style: normal;
 }
 
@@ -199,7 +199,7 @@
 .wt-sql-parameter-table {
   display: grid;
   min-width: 0;
-  border: 1px solid #e4e8ee;
+  border: 1px solid var(--wt-color-border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -215,14 +215,14 @@
 }
 
 .wt-sql-parameter-header {
-  background: #f7f8fa;
-  color: #667085;
+  background: var(--wt-color-surface-hover);
+  color: var(--wt-color-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .wt-sql-parameter-row + .wt-sql-parameter-row {
-  border-top: 1px solid #edf0f3;
+  border-top: 1px solid var(--wt-color-border);
 }
 
 .wt-sql-parameter-row > * {
@@ -256,10 +256,10 @@
   overflow: auto;
   margin: 6px 0 0;
   padding: 10px 12px;
-  border: 1px solid #e4e8ee;
+  border: 1px solid var(--wt-color-border);
   border-radius: 8px;
-  background: #f7f8fa;
-  color: #273244;
+  background: var(--wt-color-surface-hover);
+  color: var(--wt-color-text);
   font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -377,9 +377,9 @@
 .wt-run-step-card {
   min-width: 0;
   padding: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--wt-color-border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--wt-color-surface);
 }
 
 .wt-run-variable-card dl {
@@ -403,7 +403,7 @@
 }
 
 .wt-run-variable-card dt {
-  color: #64748b;
+  color: var(--wt-color-muted);
 }
 
 .wt-run-variable-card__name,
@@ -423,11 +423,11 @@
 }
 
 .wt-run-step-card--failed {
-  border-color: #fecaca;
+  border-color: var(--wt-status-failed-border);
 }
 
 .wt-run-step-card--highlighted {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--wt-color-primary);
   outline-offset: 2px;
 }
 
@@ -448,7 +448,7 @@
 }
 
 .wt-run-step-card__meta {
-  color: #64748b;
+  color: var(--wt-color-muted);
   font-size: 12px;
 }
 

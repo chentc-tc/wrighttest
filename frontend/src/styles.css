@@ -48,7 +48,7 @@ a {
 }
 
 .run-row-failed:hover > td {
-  background: #fff1f2 !important;
+  background: var(--wt-color-danger-surface) !important;
 }
 
 .wt-project-checks-table .ant-table-cell.wt-check-order-cell {
@@ -303,6 +303,6 @@ a {
   .wt-project-variable-mobile-card .ant-card-extra { max-width: 60%; padding-inline-start: 8px; }
   .wt-project-variable-mobile-card dl { display: grid; gap: 12px; margin: 0; }
   .wt-project-variable-mobile-card dl > div { min-width: 0; }
-  .wt-project-variable-mobile-card dt { color: var(--wt-color-text-muted, #667085); font-size: 12px; }
+  .wt-project-variable-mobile-card dt { color: var(--wt-color-muted); font-size: 12px; }
   .wt-project-variable-mobile-card dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 }

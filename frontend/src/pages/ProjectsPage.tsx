@@ -117,9 +117,9 @@ export default function ProjectsPage() {
     ? undefined
     : {
         opacity: 1,
-        color: '#64748b',
-        background: '#f8fafc',
-        borderColor: '#cbd5e1',
+        color: 'var(--wt-color-muted)',
+        background: 'var(--wt-color-surface-hover)',
+        borderColor: 'var(--wt-color-border-strong)',
         boxShadow: 'none'
       };
 
@@ -217,7 +217,7 @@ export default function ProjectsPage() {
   const hasProjects = !loading && projects.length > 0;
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f7f3ff 0%, #eef4ff 55%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader
         actions={[
           <UserMenu key="menu" />,

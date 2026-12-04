@@ -1,8 +1,12 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Drawer, Layout, Select, Tooltip, Typography } from 'antd';
+import { Button, Drawer, Dropdown, Layout, Select, Tooltip, Typography } from 'antd';
 import {
   AppstoreOutlined,
   DashboardOutlined,
+  DesktopOutlined,
+  DownOutlined,
+  MoonOutlined,
+  SunOutlined,
   FolderOpenOutlined,
   LeftOutlined,
   MenuOutlined,
@@ -22,6 +26,7 @@ import { APP_DESCRIPTION, APP_NAME } from '../utils/appMeta';
 import { AppShellProvider } from './ShellContext';
 import type { AppShellProject } from './ShellContext';
 import { projectConfigurationNavigation, projectMainNavigation } from './projectNavigation';
+import { setThemeMode, useAppearance, type ThemeMode } from '../design-system/appearance';
 import './shell.css';
 
 const { Sider, Content } = Layout;
@@ -173,7 +178,6 @@ export default function AppShell() {
               <ShellNavLink compact={compact} to="/dashboard" label={t('nav.dashboard')} icon={<DashboardOutlined />} end onNavigate={() => setDrawerOpen(false)} />
               <ShellNavLink compact={compact} to="/runs" label={t('nav.allRuns')} icon={<PlayCircleOutlined />} end onNavigate={() => setDrawerOpen(false)} />
             </NavigationGroup>
-            {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
           </nav>
         </>
       ) : (
@@ -184,9 +188,13 @@ export default function AppShell() {
             <ShellNavLink compact={compact} to="/runs" label={t('nav.allRuns')} icon={<PlayCircleOutlined />} end onNavigate={() => setDrawerOpen(false)} />
           </nav>
           {projectOptions.length > 0 ? renderProjectSwitcher(compact) : null}
-          {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
         </>
       )}
+
+      <NavigationGroup compact={compact} title={t('nav.system')}>
+        <ThemePicker compact={compact} />
+        {isSystemAdmin && <ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} />}
+      </NavigationGroup>
 
       <div className="wt-app-shell__account">
         <Button
@@ -246,6 +254,31 @@ export default function AppShell() {
         </Layout>
       </Layout>
     </AppShellProvider>
+  );
+}
+
+function ThemePicker({ compact }: { compact: boolean }) {
+  const { t, i18n } = useTranslation();
+  const { mode } = useAppearance();
+  const zh = i18n.language.startsWith('zh');
+  const title = zh ? '主题' : t('nav.theme');
+  const choices = [
+    { key: 'system', label: zh ? '跟随系统' : t('theme.system'), icon: <DesktopOutlined aria-hidden="true" /> },
+    { key: 'light', label: zh ? '浅色' : t('theme.light'), icon: <SunOutlined aria-hidden="true" /> },
+    { key: 'dark', label: zh ? '深色' : t('theme.dark'), icon: <MoonOutlined aria-hidden="true" /> }
+  ] satisfies { key: ThemeMode; label: string; icon: ReactNode }[];
+  const active = choices.find(item => item.key === mode)!;
+  return (
+    <Dropdown trigger={['click']} placement={compact ? 'topLeft' : 'bottomLeft'}
+      menu={{ selectable: true, selectedKeys: [mode], items: choices.map(item => ({
+        ...item, onClick: () => setThemeMode(item.key)
+      })) }}>
+      <button type="button" className="wt-shell-navigation__link wt-theme-picker"
+        aria-label={title + ' · ' + active.label} title={compact ? title + ' · ' + active.label : undefined}>
+        <span className="wt-shell-navigation__icon">{active.icon}</span>
+        {!compact && <>{title}<span className="wt-theme-value">{active.label}</span><DownOutlined /></>}
+      </button>
+    </Dropdown>
   );
 }
 

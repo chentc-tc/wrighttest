@@ -2082,7 +2082,7 @@ export default function ProjectPage() {
                             alignItems: 'center',
                             gap: 16,
                             padding: '0 16px 12px',
-                            color: '#8c8c8c',
+                            color: 'var(--wt-color-muted)',
                             fontSize: 12,
                             fontWeight: 500
                           }}
@@ -2103,8 +2103,8 @@ export default function ProjectPage() {
                                 gap: 16,
                                 padding: '14px 16px',
                                 borderRadius: 16,
-                                border: '1px solid #edf2f7',
-                                background: '#fff'
+                                border: '1px solid var(--wt-color-border)',
+                                background: 'var(--wt-color-surface)'
                               }}
                             >
                               {renderRecentResultCell(row, openCheck)}
@@ -2209,7 +2209,7 @@ export default function ProjectPage() {
                       {projectSetupItems.map((item) => (
                         <Col key={item.label} xs={24} sm={12} xl={6}>
                           <Space align="start">
-                            {item.done ? <CheckCircleOutlined style={{ color: '#52c41a' }} /> : <WarningOutlined style={{ color: '#8c8c8c' }} />}
+                            {item.done ? <CheckCircleOutlined style={{ color: '#52c41a' }} /> : <WarningOutlined style={{ color: 'var(--wt-color-muted)' }} />}
                             <div>
                               <Text strong>{item.label}</Text>
                               <br />
@@ -2772,9 +2772,9 @@ export default function ProjectPage() {
                           <div
                             style={{
                               padding: '12px 14px',
-                              border: '1px solid #f1f5f9',
+                              border: '1px solid var(--wt-color-border)',
                               borderRadius: 14,
-                              background: '#fafcff'
+                              background: 'var(--wt-color-surface-hover)'
                             }}
                           >
                             <Text type="secondary">{t('projectSettings.projectId')}</Text>
@@ -2784,7 +2784,7 @@ export default function ProjectPage() {
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.created')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>
                               {project ? formatDateTime(project.createdAt, locale) : '—'}
@@ -2792,13 +2792,13 @@ export default function ProjectPage() {
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.checks')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>{projectChecks.length}</Text>
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.runs')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>
                               {summary?.totalRuns30d ?? projectChecks.reduce((count, check) => count + check.runCount, 0) ?? 0}
@@ -2806,25 +2806,25 @@ export default function ProjectPage() {
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.schedules')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>{summary?.activeSchedulesCount ?? 0}</Text>
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.environments')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>{environments.length}</Text>
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.alertChannels')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>{channels.length}</Text>
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.lastRun')}</Text>
                             <Text style={{ display: 'block', marginTop: 4 }}>
                               {summary?.lastRunAt ? formatCompactDateTime(summary.lastRunAt, locale) : '—'}
@@ -2832,7 +2832,7 @@ export default function ProjectPage() {
                           </div>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <div style={{ padding: '12px 14px', border: '1px solid #f1f5f9', borderRadius: 14 }}>
+                          <div style={{ padding: '12px 14px', border: '1px solid var(--wt-color-border)', borderRadius: 14 }}>
                             <Text type="secondary">{t('projectSettings.lastResult')}</Text>
                             <div style={{ marginTop: 4 }}>
                               {summary?.lastResult === 'PASSED' ? (
@@ -2917,8 +2917,8 @@ export default function ProjectPage() {
                           style={{
                             padding: '14px 16px',
                             borderRadius: 14,
-                            border: '1px solid #e2e8f0',
-                            background: '#f8fafc'
+                            border: '1px solid var(--wt-color-border)',
+                            background: 'var(--wt-color-surface-hover)'
                           }}
                         >
                           <Space direction="vertical" size={6}>
@@ -3007,7 +3007,7 @@ export default function ProjectPage() {
                   </Space>
                 </Card>}
                 {activeTab === 'settings' && <Card
-                  style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)', borderColor: '#fecaca' }}
+                  style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)', borderColor: 'var(--wt-status-failed-border)' }}
                   title={t('projectSettings.dangerZone')}
                 >
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -3482,7 +3482,7 @@ export default function ProjectPage() {
               style={{ width: '100%', marginTop: 8 }}
               options={CRON_PRESETS.map(({ labelKey, value }) => ({ label: t(labelKey), value }))}
             />
-            <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: '#fafafa', border: '1px solid #f0f0f0' }}>
+            <div style={{ marginTop: 12, padding: 12, borderRadius: 12, background: 'var(--wt-color-surface-hover)', border: '1px solid var(--wt-color-border)' }}>
               <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
                 {t('project.cronExpression')}
               </Text>

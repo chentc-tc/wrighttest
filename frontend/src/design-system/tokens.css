@@ -1,4 +1,6 @@
 :root {
+  --wt-checkbox-outline: #000;
+  --wt-assertion: #722ed1;
   --wt-color-background: #f5f6f8;
   --wt-color-surface: #ffffff;
   --wt-color-elevated: #ffffff;
@@ -93,4 +95,51 @@
   --wt-breakpoint-tablet: 1024px;
   --wt-breakpoint-mobile: 768px;
   --wt-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --wt-checkbox-outline: #d9e4f5;
+  --wt-assertion: #bc9cff;
+  --wt-color-background: #10151e;
+  --wt-color-surface: #19212e;
+  --wt-color-elevated: #202a39;
+  --wt-color-surface-hover: #253144;
+  --wt-color-border: #39475c;
+  --wt-color-border-strong: #61728a;
+  --wt-color-text: #edf2fa;
+  --wt-color-muted: #b4c0d2;
+  --wt-color-subtle: #97a7bf;
+  --wt-color-primary: #82b1ff;
+  --wt-color-primary-hover: #a6caff;
+  --wt-color-primary-active: #649aff;
+  --wt-color-success: #62d995;
+  --wt-color-success-surface: #15372c;
+  --wt-color-warning: #ffc36b;
+  --wt-color-warning-surface: #3d301c;
+  --wt-color-danger: #ff8989;
+  --wt-color-danger-surface: #40242e;
+  --wt-color-info-surface: #203657;
+  --wt-color-focus-ring: rgba(130, 177, 255, 0.4);
+  --wt-color-disabled: #78879d;
+  --wt-color-disabled-surface: #242d3b;
+  --wt-status-passed-bg: var(--wt-color-success-surface);
+  --wt-status-passed-text: var(--wt-color-success);
+  --wt-status-passed-border: #286249;
+  --wt-status-failed-bg: var(--wt-color-danger-surface);
+  --wt-status-failed-text: var(--wt-color-danger);
+  --wt-status-failed-border: #78404e;
+  --wt-status-running-bg: var(--wt-color-info-surface);
+  --wt-status-running-text: var(--wt-color-primary);
+  --wt-status-running-border: #375786;
+  --wt-status-pending-bg: var(--wt-color-surface-hover);
+  --wt-status-pending-text: var(--wt-color-muted);
+  --wt-status-pending-border: var(--wt-color-border);
+  --wt-status-cancelled-bg: var(--wt-color-disabled-surface);
+  --wt-status-cancelled-text: var(--wt-color-subtle);
+  --wt-status-cancelled-border: var(--wt-color-border);
+  --wt-status-skipped-bg: var(--wt-color-warning-surface);
+  --wt-status-skipped-text: var(--wt-color-warning);
+  --wt-status-skipped-border: #735535;
+  --wt-shadow-elevated: 0 8px 24px rgba(0, 0, 0, 0.3);
 }

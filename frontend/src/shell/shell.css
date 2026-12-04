@@ -157,6 +157,22 @@
   transition: background 120ms var(--wt-ease-out), color 120ms var(--wt-ease-out);
 }
 
+.wt-theme-picker {
+  width: 100%;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+.wt-theme-value {
+  margin-left: auto;
+  font-size: var(--wt-font-size-small);
+  color: var(--wt-color-text);
+}
+
+.wt-theme-picker .anticon-down { font-size: 10px; }
+
 .wt-shell-navigation__link:hover {
   color: var(--wt-color-text);
   background: var(--wt-color-surface-hover);
@@ -229,7 +245,7 @@
   .wt-app-shell__sider { display: none; }
   .wt-app-shell__main { margin-left: 0; }
   .wt-app-shell__content { padding: var(--wt-page-padding-tablet); }
-  .wt-app-shell__mobile-header { position: sticky; top: 0; z-index: 15; display: grid; min-height: 56px; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: var(--wt-space-2); padding: 8px var(--wt-page-padding-tablet); border-bottom: 1px solid var(--wt-color-border); background: rgba(255, 255, 255, .94); backdrop-filter: blur(12px); }
+  .wt-app-shell__mobile-header { position: sticky; top: 0; z-index: 15; display: grid; min-height: 56px; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: var(--wt-space-2); padding: 8px var(--wt-page-padding-tablet); border-bottom: 1px solid var(--wt-color-border); background: var(--wt-color-surface); backdrop-filter: blur(12px); }
   .wt-app-shell__mobile-brand { display: flex; min-width: 0; align-items: center; justify-content: center; gap: var(--wt-space-2); text-decoration: none; }
   .wt-app-shell__mobile-brand img { width: 26px; height: 26px; }
   .wt-app-shell__mobile-brand h5 { margin: 0; }

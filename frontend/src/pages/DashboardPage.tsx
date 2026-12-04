@@ -29,6 +29,12 @@ import {
   YAxis
 } from 'recharts';
 
+const chartTooltip = {
+  backgroundColor: 'var(--wt-color-elevated)',
+  borderColor: 'var(--wt-color-border)',
+  color: 'var(--wt-color-text)'
+};
+
 const { Content } = Layout;
 const { Title, Text } = Typography;
 
@@ -130,7 +136,7 @@ export default function DashboardPage() {
   const hasMoreIssues = activeIssues.length > visibleIssues.length;
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f7f3ff 0%, #eef4ff 55%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1440, width: '100%', margin: '0 auto' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, marginBottom: 24 }}>
@@ -368,10 +374,10 @@ export default function DashboardPage() {
                   ) : (
                     <ResponsiveContainer width="100%" height={320}>
                       <LineChart data={chart}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="date" />
-                        <YAxis domain={[0, 100]} tickFormatter={(value) => `${value}%`} />
-                        <RechartsTooltip formatter={(value) => `${value}%`} />
+                        <CartesianGrid stroke="var(--wt-color-border)" strokeDasharray="3 3" />
+                        <XAxis stroke="var(--wt-color-muted)" dataKey="date" />
+                        <YAxis stroke="var(--wt-color-muted)" domain={[0, 100]} tickFormatter={(value) => `${value}%`} />
+                        <RechartsTooltip contentStyle={chartTooltip} formatter={(value) => `${value}%`} />
                         <Line type="linear" dataKey="passRate" name={t('dashboard.passRate')} stroke="#52c41a" strokeWidth={2} dot={false} />
                       </LineChart>
                     </ResponsiveContainer>
@@ -393,12 +399,12 @@ export default function DashboardPage() {
                   ) : (
                     <ResponsiveContainer width="100%" height={300}>
                       <AreaChart data={chart}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="date" />
-                        <YAxis />
-                        <RechartsTooltip />
-                        <Area type="linear" dataKey="passed" name={t('common.passed')} stroke="#52c41a" fill="#e6f7e6" />
-                        <Area type="linear" dataKey="failed" name={t('common.failed')} stroke="#ff4d4f" fill="#fff1f0" />
+                        <CartesianGrid stroke="var(--wt-color-border)" strokeDasharray="3 3" />
+                        <XAxis stroke="var(--wt-color-muted)" dataKey="date" />
+                        <YAxis stroke="var(--wt-color-muted)" />
+                        <RechartsTooltip contentStyle={chartTooltip} />
+                        <Area type="linear" dataKey="passed" name={t('common.passed')} stroke="#52c41a" fill="var(--wt-color-success-surface)" />
+                        <Area type="linear" dataKey="failed" name={t('common.failed')} stroke="#ff4d4f" fill="var(--wt-color-danger-surface)" />
                       </AreaChart>
                     </ResponsiveContainer>
                   )}

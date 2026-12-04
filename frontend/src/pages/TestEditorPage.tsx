@@ -1026,9 +1026,9 @@ export default function TestEditorPage() {
         icon={<WarningOutlined />}
         style={{
           marginInlineEnd: 0,
-          background: '#fff7e6',
-          color: '#d46b08',
-          borderColor: '#ffd591'
+          background: 'var(--wt-color-warning-surface)',
+          color: 'var(--wt-color-warning)',
+          borderColor: 'var(--wt-status-skipped-border)'
         }}
       >
         {t('editor.noAssertions')}
@@ -1169,7 +1169,7 @@ export default function TestEditorPage() {
     </Dropdown>
   );
   return (
-    <Layout className="wt-test-editor-page" style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #ffffff 100%)' }}>
+    <Layout className="wt-test-editor-page" style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       {confirmModalContextHolder}
       <AppHeader actions={[<UserMenu key="menu" />]} />
       {loadFailed ? <ErrorState title={t('projectShell.loadFailed')} retryLabel={t('common.tryAgain')}
@@ -1464,7 +1464,7 @@ export default function TestEditorPage() {
                     defaultDatabaseConnectionId={!isEdit ? searchParams.get('databaseConnectionId') ?? undefined : undefined}
                   />
                 ) : (
-                  <Card style={{ borderRadius: 16, background: '#fafafa' }}>
+                  <Card style={{ borderRadius: 16, background: 'var(--wt-color-surface-hover)' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
                       <Title level={5} style={{ margin: 0 }}>{t('editor.noSteps')}</Title>
                       <Text type="secondary">

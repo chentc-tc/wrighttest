@@ -106,7 +106,7 @@ export default function RunBatchResultPage() {
   const durationMs = useMemo(() => (batch ? getRunBatchDurationMs(batch) : null), [batch]);
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1440, width: '100%', margin: '0 auto' }}>
         {loading && !batch ? (
@@ -155,14 +155,14 @@ export default function RunBatchResultPage() {
                   <Col xs={24} sm={12} lg={6}>
                     <Card size="small" style={{ borderRadius: 16 }}>
                       <Text type="secondary">{t('common.passed')}</Text>
-                      <div style={{ fontSize: 22, fontWeight: 700, color: '#16a34a' }}>{batch.passedCases}</div>
+                      <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--wt-color-success)' }}>{batch.passedCases}</div>
                       <Text type="secondary">{t('runBatch.successfulCases')}</Text>
                     </Card>
                   </Col>
                   <Col xs={24} sm={12} lg={6}>
                     <Card size="small" style={{ borderRadius: 16 }}>
                       <Text type="secondary">{t('common.failed')}</Text>
-                      <div style={{ fontSize: 22, fontWeight: 700, color: '#dc2626' }}>{batch.failedCases}</div>
+                      <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--wt-color-danger)' }}>{batch.failedCases}</div>
                       <Text type="secondary">{t('runBatch.failedCases')}</Text>
                     </Card>
                   </Col>

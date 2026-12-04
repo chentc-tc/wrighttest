@@ -37,12 +37,12 @@ export default function AppFooter({ bottomPadding = 28 }: AppFooterProps) {
         }}
       >
         <Space size={[8, 8]} wrap split={<Text type="secondary">·</Text>}>
-          <Text style={{ color: 'rgba(15, 23, 42, 0.78)' }}>{APP_COPYRIGHT}</Text>
+          <Text style={{ color: 'var(--wt-color-muted)' }}>{APP_COPYRIGHT}</Text>
           <Text type="secondary">{APP_DESCRIPTION}</Text>
         </Space>
 
         <Space size={[8, 8]} wrap split={<Text type="secondary">·</Text>} style={{ justifyContent: 'flex-end' }}>
-          <Text style={{ color: 'rgba(15, 23, 42, 0.78)' }}>{APP_VERSION}</Text>
+          <Text style={{ color: 'var(--wt-color-muted)' }}>{APP_VERSION}</Text>
           {APP_GIT_COMMIT ? <Text code>{APP_GIT_COMMIT}</Text> : null}
           {buildDateLabel ? <Text type="secondary">{buildDateLabel}</Text> : null}
         </Space>

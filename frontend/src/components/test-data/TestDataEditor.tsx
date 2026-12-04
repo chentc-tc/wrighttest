@@ -366,7 +366,7 @@ export default function TestDataEditor({
             />
 
             {diagnostics && (
-              <Card size="small" title={t('testData.variablesCheck')} style={{ borderRadius: 14, background: '#fcfcfd' }}>
+              <Card size="small" title={t('testData.variablesCheck')} style={{ borderRadius: 14, background: 'var(--wt-color-surface-hover)' }}>
                 <Space direction="vertical" size={8} style={{ width: '100%' }}>
                   {diagnostics.errors.length === 0 ? (
                     <Alert

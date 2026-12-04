@@ -1,0 +1,43 @@
+import { expect, openAuthenticatedPage, test } from '../support/workspace';
+
+test('theme follows system, persists manual choices and updates open dialogs', async ({ page, workspace }) => {
+  page.setDefaultTimeout(8000);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await openAuthenticatedPage(page, workspace.owner, '/projects');
+  const picker = page.getByRole('button', { name: /^Theme · / });
+  const choose = async (label: string) => {
+    await picker.click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(picker).toHaveAccessibleName('Theme · ' + label);
+  };
+  const root = page.locator('html');
+  await expect(picker).toHaveAccessibleName('Theme · System');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('.wt-app-shell__sider')).toHaveCSS('background-color', 'rgb(25, 33, 46)');
+  await expect(page.locator('.ant-table-thead th').first()).toHaveCSS('background-color', 'rgb(37, 49, 68)');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveCSS('color-scheme', 'light');
+  await choose('Dark');
+  await page.reload();
+  await expect(picker).toHaveAccessibleName('Theme · Dark');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await choose('Light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(root).toHaveCSS('color-scheme', 'light');
+  await page.goto('/projects/' + workspace.projectId + '/suites');
+  await expect(picker).toHaveAccessibleName('Theme · Light');
+  await choose('System');
+  await page.getByRole('button', { name: 'New Suite' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.wt-suite-toolbar')).toHaveCSS('background-color', 'rgb(37, 49, 68)');
+  await expect(dialog.locator('.wt-suite-toolbar .ant-checkbox')).toHaveCSS('border-top-color', 'rgb(217, 228, 245)');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(dialog.locator('.wt-suite-toolbar .ant-checkbox')).toHaveCSS('border-top-color', 'rgb(0, 0, 0)');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await choose('Dark');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+});

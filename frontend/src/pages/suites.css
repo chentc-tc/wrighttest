@@ -20,7 +20,7 @@
 }
 
 .wt-suite-picker {
-  border: 1px solid #dce3ed;
+  border: 1px solid var(--wt-color-border);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -31,8 +31,8 @@
   gap: 12px 24px;
   padding: 14px 18px;
   align-items: center;
-  background: #f7f9fc;
-  border-bottom: 1px solid #e5eaf1;
+  background: var(--wt-color-surface-hover);
+  border-bottom: 1px solid var(--wt-color-border);
 }
 
 .wt-suite-toolbar .ant-input-search {
@@ -69,6 +69,6 @@
 
 .wt-suite-count {
   margin-left: auto;
-  color: #64748b;
+  color: var(--wt-color-muted);
   font-variant-numeric: tabular-nums;
 }

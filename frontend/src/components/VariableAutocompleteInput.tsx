@@ -87,7 +87,7 @@ export default function VariableAutocompleteInput({
       />
       {options.length > 0 && !disabled && getActiveVariableQuery(value) !== null ? <div
         role="listbox"
-        style={{ position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, maxHeight: 220, overflowY: 'auto', padding: 6, background: '#fff', border: '1px solid #d9dfe8', borderRadius: 8, boxShadow: '0 6px 18px rgba(15, 23, 42, .12)' }}
+        style={{ position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, maxHeight: 220, overflowY: 'auto', padding: 6, background: 'var(--wt-color-surface)', border: '1px solid var(--wt-color-border)', borderRadius: 8, boxShadow: '0 6px 18px rgba(15, 23, 42, .12)' }}
       >
         <Space direction="vertical" size={2} style={{ width: '100%' }}>
           {options.map((option) => <Button key={option.value} role="option" aria-selected="false" type="text" size="small" block style={{ textAlign: 'left' }} onMouseDown={(event) => event.preventDefault()} onClick={() => insertVariable(option.value)}>

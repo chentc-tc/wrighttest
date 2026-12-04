@@ -1,3 +1,4 @@
+import { useAppearance } from '../design-system/appearance';
 import CodeMirror from '@uiw/react-codemirror';
 import { indentWithTab } from '@codemirror/commands';
 import { sql } from '@codemirror/lang-sql';
@@ -13,9 +14,10 @@ type Props = {
 };
 
 export default function SqlCodeEditor({ value, onChange, disabled = false, placeholder, ariaLabel }: Props) {
+  const { scheme } = useAppearance();
   return (
     <div className="wt-sql-editor">
-      <CodeMirror
+      <CodeMirror theme={scheme}
         value={value}
         onChange={onChange}
         extensions={[sql(), keymap.of([indentWithTab]), EditorView.lineWrapping]}

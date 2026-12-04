@@ -5,7 +5,8 @@ import enUS from 'antd/locale/en_US';
 import ruRU from 'antd/locale/ru_RU';
 import zhCN from 'antd/locale/zh_CN';
 import { useTranslation } from 'react-i18next';
-import { ErrorState, wrightTestTheme } from './design-system';
+import { ErrorState } from './design-system';
+import { useAppearance } from './design-system/appearance';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import AppShell from './shell/AppShell';
 import ProjectShell from './shell/ProjectShell';
@@ -53,7 +54,16 @@ export default function App() {
   );
 }
 
+function ThemedContent({ children }: { children: ReactNode }) {
+  const { theme } = useAppearance();
+  return <ConfigProvider theme={theme}>{children}</ConfigProvider>;
+}
+
+// Static messages and confirmation dialogs render outside the route tree.
+ConfigProvider.config({ holderRender: children => <ThemedContent>{children}</ThemedContent> });
+
 function LocalizedRoutes() {
+  const { theme } = useAppearance();
   const { i18n } = useTranslation();
   const language = i18n.language?.toLowerCase().split('-')[0];
   const antLocale = language === 'zh' ? zhCN : language === 'ru' ? ruRU : enUS;
@@ -73,7 +83,7 @@ function LocalizedRoutes() {
   }, []);
 
   return (
-    <ConfigProvider theme={wrightTestTheme} locale={antLocale}>
+    <ConfigProvider theme={theme} locale={antLocale}>
       <SessionRoutes />
     </ConfigProvider>
   );

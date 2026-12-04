@@ -98,9 +98,9 @@ interface Props {
 
 const statusStyles: Record<StepValidationResult['status'], { backgroundColor?: string; border?: string }> = {
   ok: {},
-  ambiguous: { backgroundColor: '#fffbe6', border: '1px solid #ffe58f' },
-  not_found: { backgroundColor: '#fff2f0', border: '1px solid #ffccc7' },
-  action_failed: { backgroundColor: '#fff2f0', border: '1px solid #ffccc7' },
+  ambiguous: { backgroundColor: 'var(--wt-color-warning-surface)', border: '1px solid var(--wt-status-skipped-border)' },
+  not_found: { backgroundColor: 'var(--wt-color-danger-surface)', border: '1px solid var(--wt-status-failed-border)' },
+  action_failed: { backgroundColor: 'var(--wt-color-danger-surface)', border: '1px solid var(--wt-status-failed-border)' },
   skipped: {}
 };
 
@@ -154,7 +154,7 @@ function variableHint(value: string | undefined, t: TFunction) {
 
   return (
     <Tooltip title={t('step.variableRuntimeHint')}>
-      <InfoCircleOutlined style={{ color: '#1677ff' }} />
+      <InfoCircleOutlined style={{ color: 'var(--wt-color-primary)' }} />
     </Tooltip>
   );
 }
@@ -338,8 +338,8 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
               borderLeft: isHardInvalid
                 ? '3px solid #ff4d4f'
                 : opt.group === 'Assertions'
-                  ? '3px solid #722ed1'
-                  : '3px solid #1677ff',
+                  ? '3px solid var(--wt-assertion)'
+                  : '3px solid var(--wt-color-primary)',
               ...cardStyle
             }}
             data-step-index={index}
@@ -398,7 +398,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                       onMoveByStep={(direction) => moveStep(index, index + direction)}
                     />
                   )}
-                <span style={{ color: opt.group === 'Assertions' ? '#722ed1' : '#1677ff' }}>
+                <span style={{ color: opt.group === 'Assertions' ? 'var(--wt-assertion)' : 'var(--wt-color-primary)' }}>
                   {opt.icon}
                 </span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
@@ -409,9 +409,9 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   <Text type="secondary" className="wt-editor-step-card__summary">{stepSummary}</Text>
                 </div>
                 {isInvalid && <Tag color="error">{t('step.validation.invalid')}</Tag>}
-                {validation?.status === 'ambiguous' && <span style={{ color: '#ad8b00', fontSize: 12 }}>{t('step.selectorAmbiguous')}</span>}
-                {validation?.status === 'not_found' && <span style={{ color: '#cf1322', fontSize: 12 }}>{t('step.selectorNotFound')}</span>}
-                {validation?.status === 'action_failed' && <span style={{ color: '#cf1322', fontSize: 12 }}>{t('step.actionFailed')}</span>}
+                {validation?.status === 'ambiguous' && <span style={{ color: 'var(--wt-color-warning)', fontSize: 12 }}>{t('step.selectorAmbiguous')}</span>}
+                {validation?.status === 'not_found' && <span style={{ color: 'var(--wt-color-danger)', fontSize: 12 }}>{t('step.selectorNotFound')}</span>}
+                {validation?.status === 'action_failed' && <span style={{ color: 'var(--wt-color-danger)', fontSize: 12 }}>{t('step.actionFailed')}</span>}
               </Space>
             }
           >

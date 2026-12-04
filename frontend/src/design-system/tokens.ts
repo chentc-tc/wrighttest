@@ -90,84 +90,112 @@ export const designTokens = {
   }
 } as const;
 
-export const wrightTestTheme: ThemeConfig = {
-  algorithm: theme.defaultAlgorithm,
-  token: {
-    colorPrimary: designTokens.color.primary,
-    colorInfo: designTokens.color.primary,
-    colorSuccess: designTokens.color.success,
-    colorWarning: designTokens.color.warning,
-    colorError: designTokens.color.danger,
-    colorBgLayout: designTokens.color.background,
-    colorBgContainer: designTokens.color.surface,
-    colorBgElevated: designTokens.color.elevated,
-    colorBorder: designTokens.color.border,
-    colorBorderSecondary: '#eaedf0',
-    colorText: designTokens.color.text,
-    colorTextSecondary: designTokens.color.muted,
-    colorTextTertiary: designTokens.color.subtle,
-    colorTextDisabled: designTokens.color.disabled,
-    colorBgContainerDisabled: designTokens.color.disabledSurface,
-    fontFamily: designTokens.typography.fontFamily,
-    fontSize: designTokens.typography.size.body,
-    fontSizeSM: designTokens.typography.size.small,
-    fontSizeLG: designTokens.typography.size.medium,
-    lineHeight: designTokens.typography.lineHeight.body,
-    borderRadius: designTokens.radius.control,
-    borderRadiusLG: designTokens.radius.large,
-    borderRadiusSM: designTokens.radius.small,
-    controlHeight: designTokens.controlHeight.default,
-    controlHeightLG: designTokens.controlHeight.large,
-    controlHeightSM: designTokens.controlHeight.small,
-    boxShadow: designTokens.shadow.elevated,
-    boxShadowSecondary: designTokens.shadow.subtle,
-    motionDurationFast: '0.12s',
-    motionDurationMid: '0.18s',
-    motionDurationSlow: '0.24s'
-  },
-  components: {
-    Button: {
-      fontWeight: designTokens.typography.weight.medium,
-      primaryShadow: 'none',
-      defaultShadow: 'none',
-      dangerShadow: 'none'
-    },
-    Card: {
-      headerBg: designTokens.color.surface,
-      bodyPadding: designTokens.spacing[5],
-      headerHeight: 44
-    },
-    Table: {
-      headerBg: '#f8f9fb',
-      headerColor: designTokens.color.muted,
-      borderColor: '#eaedf0',
-      rowHoverBg: designTokens.color.surfaceHover,
-      cellPaddingBlock: 10,
-      cellPaddingInline: 12,
-      cellPaddingBlockSM: 8,
-      cellPaddingInlineSM: 10
-    },
-    Input: {
-      activeBorderColor: designTokens.color.primary,
-      hoverBorderColor: designTokens.color.borderStrong,
-      activeShadow: `0 0 0 3px ${designTokens.color.focusRing}`
-    },
-    Select: {
-      activeBorderColor: designTokens.color.primary,
-      hoverBorderColor: designTokens.color.borderStrong,
-      activeOutlineColor: designTokens.color.focusRing
-    },
-    Modal: {
-      contentBg: designTokens.color.elevated,
-      headerBg: designTokens.color.elevated,
-      titleFontSize: designTokens.typography.size.medium,
-      titleLineHeight: designTokens.typography.lineHeight.body
-    },
-    Tabs: {
-      itemSelectedColor: designTokens.color.primary,
-      itemHoverColor: designTokens.color.primaryHover,
-      inkBarColor: designTokens.color.primary,
-      horizontalItemPadding: '10px 0'
-    }
-  }
+const darkColors = {
+  ...designTokens.color,
+  background: '#10151e',
+  surface: '#19212e',
+  elevated: '#202a39',
+  surfaceHover: '#253144',
+  border: '#39475c',
+  borderStrong: '#61728a',
+  text: '#edf2fa',
+  muted: '#b4c0d2',
+  subtle: '#97a7bf',
+  primary: '#82b1ff',
+  primaryHover: '#a6caff',
+  success: '#62d995',
+  warning: '#ffc36b',
+  danger: '#ff8989',
+  focusRing: 'rgba(130, 177, 255, 0.4)',
+  disabled: '#78879d',
+  disabledSurface: '#242d3b'
 };
+
+function createTheme(dark: boolean): ThemeConfig {
+  const colors = dark ? darkColors : designTokens.color;
+  const divider = dark ? '#303c50' : '#eaedf0';
+  return {
+    algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+    token: {
+      colorPrimary: dark ? '#3978ea' : colors.primary,
+      colorInfo: colors.primary,
+      colorSuccess: colors.success,
+      colorWarning: colors.warning,
+      colorError: colors.danger,
+      colorBgLayout: colors.background,
+      colorBgContainer: colors.surface,
+      colorBgElevated: colors.elevated,
+      colorBorder: colors.border,
+      colorBorderSecondary: divider,
+      colorText: colors.text,
+      colorTextSecondary: colors.muted,
+      colorTextTertiary: colors.subtle,
+      colorTextDisabled: colors.disabled,
+      colorBgContainerDisabled: colors.disabledSurface,
+      fontFamily: designTokens.typography.fontFamily,
+      fontSize: designTokens.typography.size.body,
+      fontSizeSM: designTokens.typography.size.small,
+      fontSizeLG: designTokens.typography.size.medium,
+      lineHeight: designTokens.typography.lineHeight.body,
+      borderRadius: designTokens.radius.control,
+      borderRadiusLG: designTokens.radius.large,
+      borderRadiusSM: designTokens.radius.small,
+      controlHeight: designTokens.controlHeight.default,
+      controlHeightLG: designTokens.controlHeight.large,
+      controlHeightSM: designTokens.controlHeight.small,
+      boxShadow: designTokens.shadow.elevated,
+      boxShadowSecondary: designTokens.shadow.subtle,
+      motionDurationFast: '0.12s',
+      motionDurationMid: '0.18s',
+      motionDurationSlow: '0.24s'
+    },
+    components: {
+      Button: {
+        fontWeight: designTokens.typography.weight.medium,
+        primaryShadow: 'none',
+        defaultShadow: 'none',
+        dangerShadow: 'none'
+      },
+      Card: {
+        headerBg: colors.surface,
+        bodyPadding: designTokens.spacing[5],
+        headerHeight: 44
+      },
+      Table: {
+        headerBg: colors.surfaceHover,
+        headerColor: colors.muted,
+        borderColor: divider,
+        rowHoverBg: colors.surfaceHover,
+        cellPaddingBlock: 10,
+        cellPaddingInline: 12,
+        cellPaddingBlockSM: 8,
+        cellPaddingInlineSM: 10
+      },
+      Input: {
+        activeBorderColor: colors.primary,
+        hoverBorderColor: colors.borderStrong,
+        activeShadow: `0 0 0 3px ${colors.focusRing}`
+      },
+      Select: {
+        activeBorderColor: colors.primary,
+        hoverBorderColor: colors.borderStrong,
+        activeOutlineColor: colors.focusRing
+      },
+      Modal: {
+        contentBg: colors.elevated,
+        headerBg: colors.elevated,
+        titleFontSize: designTokens.typography.size.medium,
+        titleLineHeight: designTokens.typography.lineHeight.body
+      },
+      Tabs: {
+        itemSelectedColor: colors.primary,
+        itemHoverColor: colors.primaryHover,
+        inkBarColor: colors.primary,
+        horizontalItemPadding: '10px 0'
+      }
+    }
+  };
+}
+
+export const wrightTestTheme = createTheme(false);
+export const wrightTestDarkTheme = createTheme(true);

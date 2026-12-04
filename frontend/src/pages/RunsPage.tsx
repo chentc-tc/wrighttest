@@ -177,7 +177,7 @@ export default function RunsPage() {
   };
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f7f3ff 0%, #eef4ff 55%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1440, width: '100%', margin: '0 auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24, marginBottom: 24, flexWrap: 'wrap' }}>
@@ -351,7 +351,7 @@ export default function RunsPage() {
                         const isSlow = typeof value === 'number' && value > SLOW_RUN_THRESHOLD_MS;
                         return (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                            <Text style={isSlow ? { color: '#b45309', fontWeight: 600 } : undefined}>
+                            <Text style={isSlow ? { color: 'var(--wt-color-warning)', fontWeight: 600 } : undefined}>
                               {formatDuration(value, locale)}
                             </Text>
                             {isSlow ? (

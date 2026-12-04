@@ -94,7 +94,7 @@ export default function NotificationsPage() {
   };
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 55%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content style={{ padding: 32, maxWidth: 1280, width: '100%', margin: '0 auto' }}>
         <Row gutter={[24, 24]}>

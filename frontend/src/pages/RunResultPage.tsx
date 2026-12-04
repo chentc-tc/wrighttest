@@ -402,7 +402,7 @@ export default function RunResultPage() {
   );
 
   return (
-    <Layout style={{ minHeight: '100vh', background: 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #ffffff 100%)' }}>
+    <Layout style={{ minHeight: '100vh', background: 'var(--wt-color-background)' }}>
       <AppHeader actions={[<UserMenu key="menu" />]} />
       <Content className="wt-surface-page" style={{ padding: 32, maxWidth: 1440, width: '100%', margin: '0 auto' }}>
         <Row gutter={[24, 24]}>
@@ -570,7 +570,7 @@ export default function RunResultPage() {
                   </Space>}
                   <Row gutter={[16, 16]}>
                     <Col xs={24} md={8}>
-                      <Card size="small" bordered={false} style={{ background: '#fafafa' }}>
+                      <Card size="small" bordered={false} style={{ background: 'var(--wt-color-surface-hover)' }}>
                         <Text type="secondary">{t('runResult.expected')}</Text>
                         <div style={{ marginTop: 4 }}>
                           <Text>{failureSummary?.expected ?? '—'}</Text>
@@ -578,7 +578,7 @@ export default function RunResultPage() {
                       </Card>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Card size="small" bordered={false} style={{ background: '#fafafa' }}>
+                      <Card size="small" bordered={false} style={{ background: 'var(--wt-color-surface-hover)' }}>
                         <Text type="secondary">{t('runResult.received')}</Text>
                         <div style={{ marginTop: 4 }}>
                           <Text>{failureSummary?.received ?? '—'}</Text>
@@ -586,7 +586,7 @@ export default function RunResultPage() {
                       </Card>
                     </Col>
                     <Col xs={24} md={8}>
-                      <Card size="small" bordered={false} style={{ background: '#fafafa' }}>
+                      <Card size="small" bordered={false} style={{ background: 'var(--wt-color-surface-hover)' }}>
                         <Text type="secondary">{t('runResult.timeout')}</Text>
                         <div style={{ marginTop: 4 }}>
                           <Text>{failureSummary?.timeout ?? '—'}</Text>
@@ -594,7 +594,7 @@ export default function RunResultPage() {
                       </Card>
                     </Col>
                   </Row>
-                  <Card size="small" bordered={false} style={{ background: '#fafafa' }}>
+                  <Card size="small" bordered={false} style={{ background: 'var(--wt-color-surface-hover)' }}>
                     <Text type="secondary">{t('runResult.errorSummary')}</Text>
                     <div style={{ marginTop: 4 }}>
                       <Text>{failureSummary?.summary ?? t('runResult.checkFailed')}</Text>
@@ -813,7 +813,7 @@ export default function RunResultPage() {
                             <Text
                               style={{
                                 maxWidth: 420,
-                                color: record?.status === 'failed' ? '#cf1322' : undefined
+                                color: record?.status === 'failed' ? 'var(--wt-color-danger)' : undefined
                               }}
                               ellipsis
                             >
@@ -908,9 +908,9 @@ export default function RunResultPage() {
                     display: 'block',
                     boxSizing: 'border-box',
                     minHeight: 720,
-                    border: '1px solid #d9d9d9',
+                    border: '1px solid var(--wt-color-border)',
                     borderRadius: 12,
-                    background: '#fff'
+                    background: 'var(--wt-color-surface)'
                   }}
                   title={t('runResult.traceViewerFrameTitle')}
                 />
@@ -932,7 +932,7 @@ export default function RunResultPage() {
       </Content>
       <style>{`
         .run-step-row-failed td {
-          background: #fff1f0 !important;
+          background: var(--wt-color-danger-surface) !important;
         }
       `}</style>
       <AppFooter />
