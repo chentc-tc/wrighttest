@@ -1,3 +1,4 @@
+import { plainRunError } from './runError';
 import type { RunStatus, TestRunBatch } from '../types';
 
 export function formatRunBatchDuration(ms?: number | null) {
@@ -24,7 +25,7 @@ export function isRunBatchTerminal(status: RunStatus) {
 
 export function getErrorPreview(error?: string | null, maxLength = 120) {
   if (!error) return 'Failed';
-  const firstLine = error.replace(/\r/g, '').split('\n').map((line) => line.trim()).find(Boolean) ?? 'Failed';
+  const firstLine = plainRunError(error).replace(/\r/g, '').split('\n').map((line) => line.trim()).find(Boolean) ?? 'Failed';
   if (firstLine.length <= maxLength) return firstLine;
   return `${firstLine.slice(0, maxLength - 1)}…`;
 }

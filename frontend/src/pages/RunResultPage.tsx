@@ -1,3 +1,4 @@
+import { plainRunError } from '../utils/runError';
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import {
@@ -216,7 +217,15 @@ export default function RunResultPage() {
       try {
         const data = await getRun(runId!);
         if (!active) return;
-        setRun(data);
+        setRun({
+          ...data,
+          error: data.error && plainRunError(data.error),
+          stepResults: data.stepResults?.map(step => ({
+            ...step,
+            error: step.error && plainRunError(step.error),
+            screenshotError: step.screenshotError && plainRunError(step.screenshotError)
+          }))
+        });
         setLoadError('');
         if (data.status === 'PENDING' || data.status === 'RUNNING') timer = setTimeout(poll, 2000);
       } catch (error) {
@@ -323,7 +332,8 @@ export default function RunResultPage() {
     return run.test.steps[failedStepIndex - 1] ?? null;
   }, [run, failedStepIndex]);
 
-  const failureSummary = useMemo(() => parseFailureSummary(run?.error), [run?.error]);
+  const failureError = run?.error || failedStep?.error || undefined;
+  const failureSummary = useMemo(() => parseFailureSummary(failureError), [failureError]);
   const failedStepTotal = run?.stepResults?.filter((stepResult) => stepResult.status === 'failed').length ?? (run?.status === 'FAILED' ? 1 : 0);
 
   const focusFailedStep = () => {
@@ -564,7 +574,7 @@ export default function RunResultPage() {
                     {humanizeAction(failedStep?.action ?? failedTestStep?.action ?? 'step', t)}
                   </Title>
                   {failedStepIndex && <Space wrap align="center">
-                    <Text type="secondary" className="wt-run-breakable">{failureSummary?.summary ?? failedStep?.error ?? t('runResult.checkFailed')}</Text>
+                    <Text type="secondary" className="wt-run-breakable">{failureSummary?.summary ?? t('runResult.checkFailed')}</Text>
                     <Button type="primary" onClick={focusFailedStep}>{t('runResult.viewFailedStep')}</Button>
                     {failedStepTotal > 1 && <Text type="secondary">{t('runResult.otherFailures', { count: failedStepTotal - 1 })}</Text>}
                   </Space>}
@@ -611,7 +621,7 @@ export default function RunResultPage() {
                           fontSize: 12
                         }}
                       >
-                        {run.error}
+                        {failureSummary?.raw}
                       </Paragraph>
                     </Collapse.Panel>
                   </Collapse>

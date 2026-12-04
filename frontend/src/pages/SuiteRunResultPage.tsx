@@ -1,3 +1,4 @@
+import { plainRunError } from '../utils/runError';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Space, Table, Tag, Typography } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -104,7 +105,7 @@ export default function SuiteRunResultPage() {
           <Descriptions.Item label={t('suiteRun.started')}>{run.startedAt ? new Date(run.startedAt).toLocaleString(i18n.language) : '—'}</Descriptions.Item>
           <Descriptions.Item label={t('suiteRun.duration')}>{run.startedAt && run.finishedAt ? `${((new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1000).toFixed(2)}s` : '—'}</Descriptions.Item>
         </Descriptions>
-        {run.error ? <Alert style={{ marginTop: 16 }} type="error" showIcon message={run.error} /> : null}
+        {run.error ? <Alert style={{ marginTop: 16 }} type="error" showIcon message={plainRunError(run.error)} /> : null}
       </Card>
       <Card className="wt-content-surface" title={t('suiteRun.checkResults')}>
         <div className="wt-suite-run-desktop-table"><Table

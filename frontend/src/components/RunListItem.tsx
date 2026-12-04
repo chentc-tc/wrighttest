@@ -1,3 +1,4 @@
+import { plainRunError } from '../utils/runError';
 import type { ReactNode } from 'react';
 import { Button, Tooltip, Typography } from 'antd';
 
@@ -33,8 +34,7 @@ export default function RunListItem({ name, projectName, status, onOpenCheck, ch
 }
 
 export function RunErrorSummary({ error, fallback }: { error?: string | null; fallback: string }) {
-  // Playwright includes terminal color codes in assertion errors.
-  const detail = error?.replace(/\u001b\[[0-9;:]*m/g, '').trim();
+  const detail = plainRunError(error ?? '').trim();
   return (
     <Tooltip
       title={detail && <span className="wt-check-run-list__diagnostic">{detail}</span>}

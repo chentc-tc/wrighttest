@@ -115,3 +115,33 @@ test('Runs opens a run result and both routes support refresh and browser histor
   await page.goForward();
   await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
 });
+
+test('Playwright colors are removed before parsing historical run and step errors', async ({ page, workspace }) => {
+  const id = 'e2e-colored-assertion';
+  const error = [
+    '\u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m).toBeHidden() failed',
+    'Expected: \u001b[32mhidden\u001b[39m',
+    'Received: \u001b[1;31mvisible\u001b[0m',
+    'Timeout: 5000ms',
+    '定位 [data-test="弹窗"]'
+  ].join('\n');
+  await page.route(apiBaseUrl + '/runs/' + id, route => route.fulfill({ json: {
+    id, status: 'FAILED', error, startedAt: new Date().toISOString(), durationMs: 5000,
+    screenshots: [], currentStep: 1, totalSteps: 1, testId: workspace.checkId,
+    stepResults: [{ index: 0, action: 'assertHidden', target: '弹窗', status: 'failed', durationMs: 5000, error }],
+    test: {
+      id: workspace.checkId, name: workspace.checkName, url: 'https://example.test',
+      steps: [{ action: 'assertHidden', selector: '弹窗' }], projectId: workspace.projectId,
+      project: { id: workspace.projectId, name: workspace.projectName }
+    }
+  } }));
+  await openAuthenticatedPage(page, workspace.owner, '/runs/' + id);
+  await expect(page.getByText('expect(locator).toBeHidden() failed', { exact: true })).toHaveCount(2);
+  for (const value of ['hidden', 'visible', '5000ms']) {
+    await expect(page.getByText(value, { exact: true }).first()).toBeVisible();
+  }
+  await page.getByText('Show raw error').click();
+  await expect(page.locator('.ant-collapse').getByText('定位 [data-test="弹窗"]')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/\u001b|\u009b/);
+  await expect(page.locator('.wt-run-step-mobile-cards')).toContainText('expect(locator).toBeHidden() failed');
+});
