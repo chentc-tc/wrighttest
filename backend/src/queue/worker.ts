@@ -5,7 +5,7 @@ import type { Prisma } from '@prisma/client';
 import type { Page } from 'playwright';
 import { expect } from '@playwright/test';
 import path from 'node:path';
-import fs from 'node:fs/promises';
+import { saveScreenshot, saveFile, withTraceDirectory } from '../services/run-artifacts';
 import prisma from '../prisma';
 import redis from '../redis';
 import { testQueuePrefix, type TestJobData } from './queue';
@@ -40,9 +40,6 @@ import {
   type TargetAction,
   waitForUniqueSelector
 } from '../utils/selector-helpers';
-
-const SCREENSHOTS_DIR = path.resolve(process.env.SCREENSHOTS_DIR || './screenshots');
-const TRACES_DIR = path.resolve(process.env.TRACES_DIR || './traces');
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -552,7 +549,7 @@ async function runTest(job: Job<TestJobData>) {
             screenshotPage = resultPage;
           }
           const filename = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
-          await screenshotPage.screenshot({ path: path.join(SCREENSHOTS_DIR, filename), fullPage: summary, timeout: 10000 });
+          await saveScreenshot(testRunId, filename, await screenshotPage.screenshot({ fullPage: summary, timeout: 10000 }));
           screenshots.push(filename);
           screenshot = filename;
         } catch (error) {
@@ -610,7 +607,7 @@ async function runTest(job: Job<TestJobData>) {
     if (page && stepResults.length === 0) {
       const name = `${testRunId}_run.png`;
       try {
-        await page.screenshot({ path: path.join(SCREENSHOTS_DIR, name), timeout: 10000 });
+        await saveScreenshot(testRunId, name, await page.screenshot({ timeout: 10000 }));
         screenshots.push(name);
       } catch (error) {
         runError ??= new Error(`Could not save the run screenshot: ${errorMessage(error)}`);
@@ -621,10 +618,13 @@ async function runTest(job: Job<TestJobData>) {
     })));
     if (context && traceStarted) {
       const traceName = `${testRunId}.zip`;
-      tracePath = path.join(TRACES_DIR, traceName);
+      const tracing = context.tracing;
       try {
-        await fs.mkdir(TRACES_DIR, { recursive: true });
-        await context.tracing.stop({ path: tracePath });
+        await withTraceDirectory(async dir => {
+          await tracing.stop({ path: path.join(dir, traceName) });
+          await saveFile(dir, traceName, { runId: testRunId });
+        });
+        tracePath = traceName;
       } catch (traceError) {
         traceUnavailableReason = `Could not save the trace: ${errorMessage(traceError)}`;
         tracePath = null;
@@ -664,7 +664,7 @@ async function runTest(job: Job<TestJobData>) {
       screenshots,
       stepResults: JSON.parse(JSON.stringify(stepResults)) as Prisma.InputJsonValue,
       error: runError ? runError.message : null,
-      tracePath: tracePath ? `${testRunId}.zip` : null,
+      tracePath,
       traceUnavailableReason
     } as const;
   await completeSuiteChild(testRunId, completionData.status, variableContext.getRuntimeEntries(), completionData);

@@ -1,0 +1,139 @@
+# Standalone production stack. See docs/production-compose.md.
+# Run screenshots and traces are stored in PostgreSQL, alongside the run records.
+services:
+  postgres:
+    image: fxz-wrighttest:postgres-16.16-alpine3.23
+    pull_policy: build
+    build:
+      dockerfile_inline: |
+        FROM postgres:16.16-alpine3.23
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: playwright_testing
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d playwright_testing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: fxz-wrighttest:redis-7-alpine
+    pull_policy: build
+    build:
+      dockerfile_inline: |
+        FROM redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  novnc:
+    image: fxz-wrighttest:novnc-0.4.0
+    pull_policy: build
+    build:
+      dockerfile_inline: |
+        FROM sacha1bu/wrighttest-novnc:0.4.0
+    restart: unless-stopped
+    ports:
+      - "${WRIGHTTEST_BIND_IP:?Set WRIGHTTEST_BIND_IP}:${NOVNC_HOST_PORT:?Set NOVNC_HOST_PORT}:6080"
+    environment:
+      VNC_PORT: ${VNC_PORT:-5900}
+      NOVNC_PORT: ${NOVNC_PORT:-6080}
+      VNC_GEOMETRY: ${VNC_GEOMETRY:-2048x1280}
+    volumes:
+      - x11_socket:/tmp/.X11-unix
+      - ./novnc/fluxbox-init:/root/.fluxbox/init:ro
+    shm_size: '256mb'
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:${NOVNC_PORT:-6080}/vnc.html >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: fxz-wrighttest:backend-${WRIGHTTEST_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
+        VCS_REF: ${WRIGHTTEST_VCS_REF:-local}
+        BUILD_DATE: ${WRIGHTTEST_BUILD_DATE:-local}
+    restart: unless-stopped
+    ports:
+      - "${WRIGHTTEST_BIND_IP:?Set WRIGHTTEST_BIND_IP}:${BACKEND_HOST_PORT:?Set BACKEND_HOST_PORT}:3000"
+    environment:
+      BACKEND_PORT: ${BACKEND_PORT:-3000}
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/playwright_testing
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL}
+      FRONTEND_INTERNAL_URL: ${FRONTEND_INTERNAL_URL:-http://frontend:80}
+      AUTH_STATES_DIR: /app/backend/auth-states
+      AUTH_STATE_ENCRYPTION_KEY: ${AUTH_STATE_ENCRYPTION_KEY:-}
+      DATABASE_CREDENTIALS_ENCRYPTION_KEY: ${DATABASE_CREDENTIALS_ENCRYPTION_KEY:?DATABASE_CREDENTIALS_ENCRYPTION_KEY is required}
+      DISPLAY: ":99"
+      NOVNC_HOST: novnc
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@wrighttest.app}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      NODE_ENV: production
+    volumes:
+      # Encrypted login state persists separately. The X11 socket is shared with noVNC.
+      - auth_states:/app/backend/auth-states
+      - x11_socket:/tmp/.X11-unix
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      novnc:
+        condition: service_healthy
+    shm_size: '1gb'
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:${BACKEND_PORT:-3000}/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  frontend:
+    image: fxz-wrighttest:frontend-${WRIGHTTEST_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_BACKEND_URL: /api
+        VITE_NOVNC_URL: /novnc
+        VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
+        VCS_REF: ${WRIGHTTEST_VCS_REF:-local}
+        BUILD_DATE: ${WRIGHTTEST_BUILD_DATE:-local}
+    environment:
+      VITE_BACKEND_URL: /api
+      VITE_NOVNC_URL: /novnc
+      VITE_ENABLE_NOVNC: ${VITE_ENABLE_NOVNC:-true}
+    restart: unless-stopped
+    ports:
+      - "${WRIGHTTEST_BIND_IP:?Set WRIGHTTEST_BIND_IP}:${FRONTEND_HOST_PORT:?Set FRONTEND_HOST_PORT}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  auth_states:
+  x11_socket:

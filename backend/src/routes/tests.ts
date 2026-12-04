@@ -10,7 +10,7 @@ import { getAvailableDevices } from '../utils/devices';
 import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
 import { deleteAuthStateArtifact, resolveAuthStateForExecution } from '../services/auth-state';
 import path from 'node:path';
-import { resolveArtifactPath } from '../services/artifact-path';
+import { saveFile, withTraceDirectory } from '../services/run-artifacts';
 import { moveProjectCheck, projectCheckOrder } from '../services/check-order';
 
 const urlOrTemplate = z.string().refine((value) => {
@@ -246,35 +246,38 @@ export async function testRoutes(fastify: FastifyInstance) {
         environmentId: result.data.environmentId,
         useProjectAuthentication: result.data.useProjectAuthentication
       });
-      const report = await runValidationInSubprocess(
-        result.data.url,
-        result.data.steps,
-        result.data.device,
-        storageState,
-        await loadRequestHeaders(result.data.projectId)
-      );
-      const { tracePath, ...safeReport } = report;
-      let traceUrl: string | undefined;
-      let traceViewerUrl: string | undefined;
-      if (tracePath) {
-        const filename = path.basename(tracePath);
-        const tracesDir = path.resolve(process.env.TRACES_DIR || './traces');
-        try {
-          await resolveArtifactPath(tracesDir, filename);
-          const ticket = fastify.jwt.sign({
-            typ: 'wrighttest-artifact',
-            userId,
-            projectId: result.data.projectId,
-            kind: 'validationTrace',
-            filename
-          }, { expiresIn: '5m' });
-          traceUrl = `/api/artifacts?ticket=${encodeURIComponent(ticket)}`;
-          traceViewerUrl = `/trace-viewer/?trace=${encodeURIComponent(traceUrl)}`;
-        } catch {
-          // Do not expose an unverified filesystem path when the artifact is unavailable.
+      const headers = await loadRequestHeaders(result.data.projectId);
+      return await withTraceDirectory(async dir => {
+        const report = await runValidationInSubprocess(
+          result.data.url,
+          result.data.steps,
+          result.data.device,
+          storageState,
+          headers,
+          dir
+        );
+        const { tracePath, ...safeReport } = report;
+        let traceUrl: string | undefined;
+        let traceViewerUrl: string | undefined;
+        if (tracePath) {
+          const filename = path.basename(tracePath);
+          try {
+            await saveFile(dir, filename, { validationProjectId: result.data.projectId });
+            const ticket = fastify.jwt.sign({
+              typ: 'wrighttest-artifact',
+              userId,
+              projectId: result.data.projectId,
+              kind: 'validationTrace',
+              filename
+            }, { expiresIn: '5m' });
+            traceUrl = `/api/artifacts?ticket=${encodeURIComponent(ticket)}`;
+            traceViewerUrl = `/trace-viewer/?trace=${encodeURIComponent(traceUrl)}`;
+          } catch {
+            req.log.warn('Validation trace could not be stored');
+          }
         }
-      }
-      return { ...safeReport, traceUrl, traceViewerUrl };
+        return { ...safeReport, traceUrl, traceViewerUrl };
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Validation failed';
       return reply.status(500).send({ error: message });

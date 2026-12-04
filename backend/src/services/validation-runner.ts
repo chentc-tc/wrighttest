@@ -32,7 +32,7 @@ function resolveValidationRunnerPath() {
   return runnerPath;
 }
 
-function buildValidationEnv() {
+function buildValidationEnv(traceDir?: string) {
   return {
     PATH: process.env.PATH,
     HOME: process.env.HOME ?? '/tmp',
@@ -45,7 +45,7 @@ function buildValidationEnv() {
     FRONTEND_URL: process.env.FRONTEND_URL,
     FRONTEND_DEV_URL: process.env.FRONTEND_DEV_URL,
     SCREENSHOTS_DIR: process.env.SCREENSHOTS_DIR,
-    TRACES_DIR: process.env.TRACES_DIR,
+    TRACES_DIR: traceDir ?? process.env.TRACES_DIR,
     PLAYWRIGHT_BROWSERS_PATH: '0',
     NODE_OPTIONS: '',
     LD_LIBRARY_PATH: '',
@@ -58,7 +58,8 @@ export async function runValidationInSubprocess(
   steps: Step[],
   device?: string,
   storageState?: AuthStorageState,
-  headers: SiteHeader[] = []
+  headers: SiteHeader[] = [],
+  traceDir?: string
 ): Promise<ValidationReport> {
   const runnerPath = resolveValidationRunnerPath();
   const input = JSON.stringify({
@@ -71,7 +72,7 @@ export async function runValidationInSubprocess(
 
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [runnerPath], {
-      env: buildValidationEnv(),
+      env: buildValidationEnv(traceDir),
       stdio: ['pipe', 'pipe', 'pipe']
     });
     let stdout = '';

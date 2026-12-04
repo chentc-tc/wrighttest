@@ -1,5 +1,5 @@
 import { FastifyInstance } from 'fastify';
-import path from 'node:path';
+import { openStoredArtifact, screenshotsDir, tracesDir } from '../services/run-artifacts';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import prisma from '../prisma';
@@ -8,10 +8,7 @@ import { getAccessibleProjectIds, getAuthUser, getProjectAccessStatusCode, requi
 import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import { isSecretVariableName } from '../utils/variable-context';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
-import { openArtifact, parseByteRange, resolveArtifactPath } from '../services/artifact-path';
-
-const TRACES_DIR = path.resolve(process.env.TRACES_DIR || './traces');
-const SCREENSHOTS_DIR = path.resolve(process.env.SCREENSHOTS_DIR || './screenshots');
+import { parseByteRange, resolveArtifactPath } from '../services/artifact-path';
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
@@ -79,15 +76,12 @@ export async function runRoutes(fastify: FastifyInstance) {
       return reply.status(403).send({ error: 'Project access is no longer available.' });
     }
 
-    const root = ticket.kind === 'screenshot' ? SCREENSHOTS_DIR : TRACES_DIR;
-    let artifact: Awaited<ReturnType<typeof openArtifact>>;
-    try {
-      artifact = await openArtifact(root, filename);
-    } catch {
-      return reply.status(404).send({ error: 'Artifact not found.' });
-    }
+    const root = ticket.kind === 'screenshot' ? screenshotsDir : tracesDir;
+    const artifact = await openStoredArtifact(root, filename, ticket.kind === 'validationTrace'
+      ? { validationProjectId: ticket.projectId } : { runId: ticket.runId! });
+    if (!artifact) return reply.status(404).send({ error: 'Artifact not found.' });
     if (artifact.size <= 0) {
-      await artifact.handle.close();
+      await artifact.close();
       return reply.status(404).send({ error: 'Artifact not found.' });
     }
 
@@ -98,7 +92,7 @@ export async function runRoutes(fastify: FastifyInstance) {
       .header('Cross-Origin-Resource-Policy', 'cross-origin');
 
     if (range === false) {
-      await artifact.handle.close();
+      await artifact.close();
       return reply.status(416).header('Content-Range', `bytes */${artifact.size}`).send();
     }
     const start = range?.start ?? 0;
@@ -110,10 +104,10 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
     if (range) reply.status(206).header('Content-Range', `bytes ${start}-${end}/${artifact.size}`);
     if (req.method === 'HEAD') {
-      await artifact.handle.close();
+      await artifact.close();
       return reply.send();
     }
-    return reply.send(artifact.handle.createReadStream({ start, end, autoClose: true }));
+    return reply.send(artifact.stream(start, end));
   });
 
   function maskSecretVariables(value: unknown) {
@@ -158,6 +152,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     error: string | null;
     projectId: string;
     userId: string;
+    stored: Set<string>;
     tracePath: string | null;
     traceUnavailableReason: string | null;
   }) {
@@ -173,7 +168,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      await resolveArtifactPath(TRACES_DIR, run.tracePath);
+      if (!run.stored.has(run.tracePath)) await resolveArtifactPath(tracesDir, run.tracePath);
     } catch {
       return {
         available: false,
@@ -375,6 +370,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     const run = await prisma.testRun.findUnique({
       where: { id: req.params.id },
       include: {
+        artifacts: { select: { filename: true } },
         test: {
           include: {
             project: true
@@ -392,12 +388,13 @@ export async function runRoutes(fastify: FastifyInstance) {
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
-    const { variablesSnapshot: _variablesSnapshot, tracePath: _tracePath, ...publicRun } = run;
+    const { variablesSnapshot: _variablesSnapshot, tracePath: _tracePath, artifacts, ...publicRun } = run;
+    const stored = new Set(artifacts.map(item => item.filename));
     const screenshotNames = Array.isArray(run.screenshots) ? run.screenshots : [];
     const screenshotUrls = await Promise.all(screenshotNames.map(async (filename, index) => {
       if (typeof filename !== 'string') return '';
       try {
-        await resolveArtifactPath(SCREENSHOTS_DIR, filename);
+        if (!stored.has(filename)) await resolveArtifactPath(screenshotsDir, filename);
       } catch {
         return '';
       }
@@ -429,7 +426,7 @@ export async function runRoutes(fastify: FastifyInstance) {
         ...run.environment,
         variables: maskSecretVariables(run.environment.variables)
       } : run.environment,
-      trace: await buildTraceMetadata({ ...run, projectId: run.test.project.id, userId })
+      trace: await buildTraceMetadata({ ...run, stored, projectId: run.test.project.id, userId })
     };
   });
 

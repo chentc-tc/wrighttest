@@ -7,7 +7,7 @@ WrightTest provides a local **stdio** server and an optional remote **Streamable
 In the production root `.env`, set `WRIGHTTEST_MCP_PUBLIC_URL` to `https://<your-wrighttest-domain>/mcp` and set `WRIGHTTEST_MCP_PORT` to an available port. Use the WrightTest domain so run artifact links work through the same gateway. Add `docker-compose.mcp.yml` to the same Compose project as the running backend. For a source deployment with the production override, run:
 
 ```sh
-docker compose -f docker-compose-dev.yml -f docker-compose.prod.yml -f docker-compose.mcp.yml up -d --build --no-deps mcp
+docker compose -f docker-compose-prod.yml -f docker-compose.mcp.yml up -d --build --no-deps mcp
 ```
 
 For a Docker Hub deployment, use `docker-compose.hub.yml` as the base file. The MCP adapter still builds from this checkout. In a host deployment, build with `npm run build -w mcp-server`, set `WRIGHTTEST_URL` to the backend API base, and run `node --env-file=.env mcp-server/dist/http-index.js` from the root with Node.js 22 or newer.

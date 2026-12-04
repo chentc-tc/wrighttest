@@ -52,9 +52,11 @@ npm run dev
 
 Open the Nginx entry point on port 25173 for live reload, API calls, and embedded recording. The recorder container launches Playwright on the noVNC desktop. Keep the entry point behind an access-controlled gateway when using it remotely.
 
+For production deployments, see the [standalone production Compose guide](production-compose.md).
+
 ## Updates and backup
 
-Back up PostgreSQL and the Compose volumes for screenshots, traces and authentication state before upgrades. Pull the intended source/image version, review its release notes, apply migrations, then start services and verify health before routing user traffic. Restore into an isolated environment first when validating backups. No automatic rollback of schema migrations is promised.
+New screenshots and Playwright traces are included in PostgreSQL backups. Keep a separate backup of the encrypted authentication state directory and the original encryption keys. See [artifact migration and backup](./artifact-storage.md) before retiring legacy volumes. Pull the intended source/image version, review its release notes, apply migrations, then start services and verify health before routing user traffic. Restore into an isolated environment first when validating backups. No automatic rollback of schema migrations is promised.
 
 For source-based upgrades, update the Git checkout and run `docker compose up --build -d --wait`. For Docker Hub upgrades, set the intended already-published `WRIGHTTEST_IMAGE_TAG`, then run `docker compose -f docker-compose.hub.yml pull` and `docker compose -f docker-compose.hub.yml up -d --wait`. A merged Git version does not imply that its Docker images have been published.
 

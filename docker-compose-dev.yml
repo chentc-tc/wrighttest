@@ -1,3 +1,5 @@
+# Standalone local stack. Run: docker compose -f docker-compose-dev.yml up -d --build --wait
+# Run screenshots and traces are stored in PostgreSQL, alongside the run records.
 services:
   postgres:
     image: postgres:16-alpine
@@ -28,7 +30,7 @@ services:
       retries: 10
 
   novnc:
-    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-novnc:${WRIGHTTEST_IMAGE_TAG:-local}
+    image: fxz-wrighttest:novnc-${WRIGHTTEST_IMAGE_TAG:-local}
     build:
       context: ./novnc
       dockerfile: Dockerfile
@@ -55,7 +57,7 @@ services:
       retries: 10
 
   backend:
-    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-backend:${WRIGHTTEST_IMAGE_TAG:-local}
+    image: fxz-wrighttest:backend-${WRIGHTTEST_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -73,8 +75,6 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:${FRONTEND_HOST_PORT:-5173}}
       FRONTEND_INTERNAL_URL: ${FRONTEND_INTERNAL_URL:-http://frontend:80}
-      SCREENSHOTS_DIR: /app/backend/screenshots
-      TRACES_DIR: /app/backend/traces
       AUTH_STATES_DIR: /app/backend/auth-states
       AUTH_STATE_ENCRYPTION_KEY: ${AUTH_STATE_ENCRYPTION_KEY:-}
       DATABASE_CREDENTIALS_ENCRYPTION_KEY: ${DATABASE_CREDENTIALS_ENCRYPTION_KEY:?DATABASE_CREDENTIALS_ENCRYPTION_KEY is required}
@@ -86,8 +86,7 @@ services:
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       NODE_ENV: production
     volumes:
-      - screenshots:/app/backend/screenshots
-      - traces:/app/backend/traces
+      # Encrypted login state persists separately. The X11 socket is shared with noVNC.
       - auth_states:/app/backend/auth-states
       - x11_socket:/tmp/.X11-unix
     depends_on:
@@ -105,19 +104,20 @@ services:
       retries: 15
 
   frontend:
-    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-frontend:${WRIGHTTEST_IMAGE_TAG:-local}
+    image: fxz-wrighttest:frontend-${WRIGHTTEST_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: frontend/Dockerfile
       args:
-        VITE_BACKEND_URL: ${VITE_BACKEND_URL:-http://localhost:${BACKEND_HOST_PORT:-3000}}
-        VITE_NOVNC_URL: ${VITE_NOVNC_URL:-http://localhost:${NOVNC_HOST_PORT:-6080}}
+        VITE_BACKEND_URL: /api
+        VITE_NOVNC_URL: /novnc
         VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
         VCS_REF: ${WRIGHTTEST_VCS_REF:-local}
         BUILD_DATE: ${WRIGHTTEST_BUILD_DATE:-local}
     environment:
-      VITE_BACKEND_URL: ${VITE_BACKEND_URL:-http://localhost:${BACKEND_HOST_PORT:-3000}}
-      VITE_NOVNC_URL: ${VITE_NOVNC_URL:-http://localhost:${NOVNC_HOST_PORT:-6080}}
+      # Use the bundled Nginx gateway even when .env also supports a host Vite server.
+      VITE_BACKEND_URL: /api
+      VITE_NOVNC_URL: /novnc
       VITE_ENABLE_NOVNC: ${VITE_ENABLE_NOVNC:-true}
     restart: unless-stopped
     ports:
@@ -125,10 +125,14 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   postgres_data:
-  screenshots:
-  traces:
   auth_states:
   x11_socket:

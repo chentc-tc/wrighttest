@@ -24,7 +24,7 @@
 - **Data-driven checks** - define named scenario cases, run one selected case, or queue all enabled cases as a batch
 - **Check catalog** - browse project modules, search by check name or ZenTao number, and select checks from the same tree when editing a suite
 - **Suites and schedules** - group checks; run independently or sequentially with explicit variable handoff; schedule checks and suites with cron
-- **Run results** - inspect step-level outcomes, screenshots, and Playwright traces in the built-in trace viewer
+- **Run results** - inspect step-level outcomes, screenshots, and Playwright traces in the built-in trace viewer. [Migrate legacy files and back up artifacts in PostgreSQL](docs/artifact-storage.md).
 - **Notifications** - Telegram and Slack alerts for failed runs
 - **Import and export** - import supported Playwright specs, export a single `.spec.ts`, or download a runnable Playwright project `.zip`
 - **Projects and roles** - organize checks, environments, schedules, alerts, and history; assign Owner, Editor, and read-only Viewer access

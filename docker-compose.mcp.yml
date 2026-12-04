@@ -1,5 +1,6 @@
 services:
   mcp:
+    image: fxz-wrighttest:mcp-${WRIGHTTEST_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: mcp-server/Dockerfile

@@ -105,7 +105,8 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
 
     if (completed?.tracePath) {
       const traceFile = path.join(TRACES_DIR, completed.tracePath);
-      await fs.access(traceFile);
+      await assert.rejects(fs.access(traceFile));
+      assert.equal(await prisma.runArtifact.count({ where: { runId: run.id } }), (completed.screenshots as string[]).length + 1);
     }
 
     const response = await app.inject({
@@ -224,20 +225,20 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
     const blocked = await prisma.testRun.create({ data: { testId: testRecord.id } });
     const zipTarget = path.join(TRACES_DIR, `${blocked.id}.zip`);
     const imageTarget = path.join(SCREENSHOTS_DIR, `${blocked.id}_step1.png`);
-    // Only this new run's output names are occupied. Other runs can write normally.
-    await fs.mkdir(zipTarget);
-    await fs.mkdir(imageTarget);
+    // Occupied legacy paths must not block database-backed output.
+    await fs.mkdir(zipTarget, { recursive: true });
+    await fs.mkdir(imageTarget, { recursive: true });
     try {
       await testQueue.add('run', { testRunId: blocked.id, testId: testRecord.id });
       await waitForRunCompletion(blocked.id);
       const detail = await metadata(blocked.id);
       assert.equal(detail.status, 'FAILED');
       assert.match(detail.error, /toHaveTitle/);
-      assert.equal(detail.trace.available, false);
-      assert.match(detail.trace.reason, /Could not save the trace/);
-      assert.ok(detail.stepResults[0].screenshotError);
-      assert.equal(detail.stepResults[0].screenshot, null);
-      assert.equal(detail.stepResults[1].screenshot, detail.screenshots[0]);
+      assert.equal(detail.trace.available, true);
+      assert.equal(detail.stepResults[0].screenshot, detail.screenshots[0]);
+      assert.equal(detail.stepResults[1].screenshot, detail.screenshots[1]);
+      assert.equal((await app.inject({ method: 'HEAD', url: detail.trace.downloadUrl })).statusCode, 200);
+      assert.equal((await app.inject({ method: 'GET', url: detail.trace.downloadUrl, headers: { range: 'bytes=999999999-' } })).statusCode, 416);
     } finally {
       await fs.rmdir(zipTarget);
       await fs.rmdir(imageTarget);

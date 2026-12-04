@@ -7,6 +7,12 @@ frontend/.vite
 backend/screenshots
 backend/traces
 backend/recordings
+backend/auth-states
+output
+tmp
+*.tar
+*.tar.gz
+*.dump
 .env
 .env.*
 !.env.example

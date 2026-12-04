@@ -35,7 +35,7 @@ LABEL org.opencontainers.image.title="WrightTest Frontend" \
       org.opencontainers.image.created="${BUILD_DATE}"
 
 COPY frontend/nginx.conf /etc/nginx/templates/default.conf.template
-COPY frontend/docker-entrypoint.d/10-runtime-config.sh /docker-entrypoint.d/10-runtime-config.sh
+COPY --chmod=755 frontend/docker-entrypoint.d/10-runtime-config.sh /docker-entrypoint.d/10-runtime-config.sh
 COPY --from=builder /app/frontend/dist /usr/share/nginx/html
 
 EXPOSE 80

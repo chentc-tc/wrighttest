@@ -13,6 +13,7 @@ model Project {
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   tests               Test[]
+  validationArtifacts RunArtifact[]
   modules             CheckModule[]
   requestHeaders      ProjectRequestHeader[]
   environments        Environment[]
@@ -115,6 +116,7 @@ model TestRun {
   error                  String?
   tracePath              String?
   traceUnavailableReason String?
+  artifacts              RunArtifact[]
   screenshots            Json              @default("[]")
   stepResults            Json              @default("[]")
   dataCaseName           String?
@@ -143,6 +145,31 @@ model TestRun {
   @@unique([suiteRunId, suiteOrder])
   @@index([authStateId])
   @@index([suiteRunId, suiteOrder])
+}
+
+// File names are logical keys. Only validation traces have a direct project owner.
+model RunArtifact {
+  filename            String             @id
+  runId               String?
+  run                 TestRun?           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  validationProjectId String?
+  validationProject   Project?           @relation(fields: [validationProjectId], references: [id], onDelete: Cascade)
+  size                BigInt
+  sha256              String
+  createdAt           DateTime           @default(now())
+  chunks              RunArtifactChunk[]
+
+  @@index([runId])
+  @@index([validationProjectId])
+}
+
+model RunArtifactChunk {
+  filename String
+  artifact RunArtifact @relation(fields: [filename], references: [filename], onDelete: Cascade)
+  position Int
+  data     Bytes
+
+  @@id([filename, position])
 }
 
 model TestRunBatch {
