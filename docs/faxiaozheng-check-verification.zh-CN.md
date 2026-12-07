@@ -1,5 +1,17 @@
 # 法小正工作台检查项验证记录
 
+## 2026-12-07 · 我的办案
+
+[我的办案验证记录](./faxiaozheng-process-20261207.md)包含专用样本、手工测试、检查项归属和套件证据。修订详情加载等待和阅卷定位后，[基础流程套件最终 5/5 通过](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxcysg6y00jzp801ihb5oh7w)。工作台上一批的 5 个检查项已分别移入随手记、AI助手、刑事资讯。
+
+## 2026-12-07 · PC 工作台及子模块
+
+[本批逐项核对表及运行证据](./faxiaozheng-workbench-20261207.md)涵盖 #893、#812、#823、#814、#813，共 35 个主步骤。[工作台主套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxco7oem00fhp801irosbvct)最终 7/10 通过，[子模块套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxcn64jj00f1p801bb0gysyh)最终 5/5 通过。两项空谈案检查前置不满足，快捷侧栏缺少两个新建入口。专用样本另复现档案卡片、日程数量和卡片悬浮色差异。
+
+## 2026-12-04 · 我的谈案
+
+[9 条禅道用例、62 个主步骤及回放证据](./faxiaozheng-discuss-20261204.md)。本批 5 个检查项整套复测通过，原用例部分覆盖，Trace After 待核。
+
 ## 2026-12-03 · 禅道 #893 v9
 
 本批范围为 PC 端「工作台」#893 的 10 个原始步骤。用例版本和预期以本地禅道导出为准，最近修订日期为 2026-01-19。[本地用例集](../../wrighttest平台/法小正-禅道测试用例.md#893-工作台) · [禅道 #893](https://zentao.zhihuizhengan.com/zentao/testcase-view-893.html)

@@ -23,6 +23,7 @@
     "dev": "concurrently \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "dev:backend": "npm run dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
+    "trace:local": "npm run dev -w frontend -- --mode remote-trace",
     "i18n:check": "node scripts/check-locales.mjs",
     "test:e2e:typecheck": "tsc --noEmit -p e2e/tsconfig.json",
     "test:e2e": "dotenv -e .env -- playwright test --config=e2e/playwright.config.ts",

@@ -47,3 +47,9 @@ prod ps
 - x11_socket 用于后端和 noVNC 共享显示连接，无需备份。
 
 常驻服务不挂载截图和 Trace 目录。旧版本尚未入库的历史文件需按[迁移说明](artifact-storage.md)单独导入。不要在升级时使用 `down -v`。
+
+## Trace 回放
+
+更新后端镜像时一并包含 `backend/trace-viewer.js` 和锁文件指定的 fflate。通过 HTTPS 打开平台并允许 Service Worker 可使用 Playwright 原生查看器，包括 After DOM 快照。公网 HTTP 或 Service Worker 不可用时，运行详情和单独打开的查看器在浏览器内解压同一份 Trace，显示动作和录屏帧。兼容回放的帧并不等于 DOM 快照。短时链接过期后，从运行详情重新打开获取新链接。
+
+临时在本机查看远程运行时，根目录 .env 的 WRIGHTTEST_URL 应为可信部署的 API 地址（以 /api 结尾），FRONTEND_PORT 应空闲。在仓库根目录执行 `npm run trace:local`，使用终端打印的回环地址登录后进入运行详情。也可在该地址的 `/api/trace-viewer/` 选择已下载的 ZIP。该进程仅绑定 127.0.0.1，关闭后需重启。它代理到配置的远程平台，数据仍在远端，HTTP 上游链路没有加密。生产环境应配置可信 HTTPS。

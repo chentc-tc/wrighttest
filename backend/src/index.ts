@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyJwt from '@fastify/jwt';
 import fastifyHelmet from '@fastify/helmet';
-import fastifyStatic from '@fastify/static';
+import { registerTraceViewer } from './routes/trace-viewer';
 import rateLimit from '@fastify/rate-limit';
 import { config as loadEnv } from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
@@ -58,11 +58,6 @@ function collectFrontendOrigins() {
 
   return [...origins];
 }
-
-const traceViewerRoot = path.join(
-  path.dirname(require.resolve('playwright-core/package.json')),
-  'lib/vite/traceViewer'
-);
 
 for (const envPath of envCandidates) {
   if (fs.existsSync(envPath)) {
@@ -184,25 +179,7 @@ async function start() {
   await fastify.register(localizationRoutes);
   await fastify.register(createBrowserSessionRoutes().routes);
 
-  await fastify.register(fastifyStatic, {
-    root: traceViewerRoot,
-    prefix: '/trace-viewer/',
-    decorateReply: false,
-    setHeaders: (res) => {
-      const frameAncestors = ["'self'", ...collectFrontendOrigins()].join(' ');
-      res.raw.setHeader('Content-Security-Policy', `frame-ancestors ${frameAncestors}`);
-    }
-  });
-
-  await fastify.register(fastifyStatic, {
-    root: traceViewerRoot,
-    prefix: '/api/trace-viewer/',
-    decorateReply: false,
-    setHeaders: (res) => {
-      const frameAncestors = ["'self'", ...collectFrontendOrigins()].join(' ');
-      res.raw.setHeader('Content-Security-Policy', `frame-ancestors ${frameAncestors}`);
-    }
-  });
+  await registerTraceViewer(fastify, collectFrontendOrigins());
 
   await fastify.register(projectRoutes);
   await fastify.register(environmentRoutes);
@@ -230,14 +207,6 @@ async function start() {
   fastify.get('/health/db', async () => {
     await prisma.$queryRaw`SELECT 1`;
     return { status: 'ok', db: 'connected' };
-  });
-
-  fastify.get('/trace-viewer', async (_, reply) => {
-    return reply.redirect('/trace-viewer/', 302);
-  });
-
-  fastify.get('/api/trace-viewer', async (_, reply) => {
-    return reply.redirect('/api/trace-viewer/', 302);
   });
 
   const host = process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0';
