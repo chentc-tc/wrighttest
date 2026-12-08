@@ -243,7 +243,7 @@ async function runTest(job: Job<TestJobData>) {
   let currentStep = 0;
   let browser: Awaited<ReturnType<typeof launchChromium>> | null = null;
   let context: Awaited<ReturnType<Awaited<ReturnType<typeof launchChromium>>['newContext']>> | null = null;
-  let page: Page | undefined;
+  let initialPage: Page | undefined;
   let resultPage: Page | undefined;
   let traceStarted = false;
   let tracePath: string | null = null;
@@ -303,7 +303,8 @@ async function runTest(job: Job<TestJobData>) {
       traceUnavailableReason = `Could not start tracing: ${errorMessage(error)}`;
     }
 
-    page = await newProjectPage(context, siteHeaders);
+    let page: Page = await newProjectPage(context, siteHeaders);
+    initialPage = page;
 
     for (const [index, rawStep] of steps.entries()) {
       let step = rawStep;
@@ -425,11 +426,21 @@ async function runTest(job: Job<TestJobData>) {
             break;
           }
           case 'goto':
-            await page.goto(resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded' });
+            await page.goto(resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded', timeout: step.options?.timeout });
             break;
-          case 'click':
-            await runSingleTargetAction(page, index, 'click', step);
+          case 'click': {
+            const opener = page;
+            if (step.options?.followPopup) {
+              const [popup] = await Promise.all([
+                opener.waitForEvent('popup', { timeout: step.options.timeout ?? 30_000 }),
+                runSingleTargetAction(opener, index, 'click', step)
+              ]);
+              page = popup;
+            } else {
+              await runSingleTargetAction(opener, index, 'click', step);
+            }
             break;
+          }
           case 'fill':
             await runSingleTargetAction(page, index, 'fill', step);
             break;
@@ -604,10 +615,10 @@ async function runTest(job: Job<TestJobData>) {
   } catch (error) {
     runError = error instanceof Error ? error : new Error(String(error));
   } finally {
-    if (page && stepResults.length === 0) {
+    if (initialPage && stepResults.length === 0) {
       const name = `${testRunId}_run.png`;
       try {
-        await saveScreenshot(testRunId, name, await page.screenshot({ timeout: 10000 }));
+        await saveScreenshot(testRunId, name, await initialPage.screenshot({ timeout: 10000 }));
         screenshots.push(name);
       } catch (error) {
         runError ??= new Error(`Could not save the run screenshot: ${errorMessage(error)}`);

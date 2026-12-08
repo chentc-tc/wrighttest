@@ -923,6 +923,30 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                 </div>
               )}
 
+              {step.action === 'click' && (
+                <Checkbox
+                  checked={step.options?.followPopup ?? false}
+                  disabled={readOnly}
+                  onChange={(event) => updateStep(index, {
+                    options: { ...step.options, followPopup: event.target.checked }
+                  })}
+                >
+                  {t('step.followPopup')}
+                </Checkbox>
+              )}
+
+              {(step.action === 'goto' || (step.action === 'click' && step.options?.followPopup)) && (
+                <InputNumber
+                  min={1}
+                  precision={0}
+                  value={step.options?.timeout}
+                  disabled={readOnly}
+                  addonBefore={t(step.action === 'goto' ? 'step.navigationTimeout' : 'step.popupTimeout')}
+                  aria-label={t(step.action === 'goto' ? 'step.navigationTimeout' : 'step.popupTimeout')}
+                  onChange={(timeout) => updateStep(index, { options: { ...step.options, timeout: timeout ?? undefined } })}
+                />
+              )}
+
               {showExactToggle && (
                 <div style={{ flex: '0 0 140px', minWidth: 0, display: 'flex', alignItems: 'flex-start' }}>
                   <Checkbox

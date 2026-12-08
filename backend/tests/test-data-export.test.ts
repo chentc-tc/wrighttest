@@ -3,6 +3,22 @@ import test from 'node:test';
 import { exportToSpec } from '../src/services/exporter';
 import { parsePlaywrightSpec } from '../src/services/importer';
 import type { Step } from '../src/types/step';
+import { StepSchema } from '../src/schemas/test.schema';
+
+test('export/import keeps navigation timeout and follows each clicked popup', () => {
+  const source: Step[] = [
+    { action: 'goto', value: 'https://example.test/cases', options: { timeout: 60_000 } },
+    { action: 'click', selector: 'page.getByText("Case title", { exact: true })', options: { followPopup: true, timeout: 20_000 } },
+    { action: 'assertVisible', selector: 'page.getByText("Case details", { exact: true })' },
+    { action: 'goto', value: 'https://example.test/cases' },
+    { action: 'click', selector: 'page.getByRole("button", { name: "Edit" })', options: { followPopup: true } }
+  ];
+  const spec = exportToSpec(source, { testName: 'case details in a new tab' });
+  assert.match(spec, /waitUntil: "domcontentloaded", timeout: 60000/);
+  assert.match(spec, /page\.waitForEvent\("popup", \{ timeout: 20000 \}\)/);
+  assert.match(spec, /page\.waitForEvent\("popup", \{ timeout: 30000 \}\)/);
+  assert.deepEqual(parsePlaywrightSpec(spec).steps.map((step) => StepSchema.parse(step)), source);
+});
 
 test('export/import preserves runtime generator steps and downstream variable references', () => {
   const source: Step[] = [

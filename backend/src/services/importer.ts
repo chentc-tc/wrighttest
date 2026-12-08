@@ -122,6 +122,12 @@ export function parsePlaywrightSpec(code: string): { testName: string; steps: St
     }
     if (!t.startsWith('await ')) continue;
 
+    const gotoWithTimeoutMatch = t.match(/^await page\.goto\((.+), \{ waitUntil: "domcontentloaded", timeout: (\d+) \}\);?$/);
+    if (gotoWithTimeoutMatch) {
+      steps.push({ action: 'goto', value: parseMaybeRegexOrString(gotoWithTimeoutMatch[1]), options: { timeout: Number(gotoWithTimeoutMatch[2]) } });
+      continue;
+    }
+
     const gotoMatch = t.match(/await page\.goto\((.+)\);?$/);
     if (gotoMatch) {
       steps.push({ action: 'goto', value: parseMaybeRegexOrString(gotoMatch[1]) });

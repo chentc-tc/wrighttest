@@ -47,10 +47,18 @@ async function performValidationAction(page: Page, step: Step, selector: string)
   const locator = resolveLocator(page, selector);
 
   switch (step.action) {
-    case 'click':
+    case 'click': {
+      if (step.options?.followPopup) {
+        const [popup] = await Promise.all([
+          page.waitForEvent('popup', { timeout: step.options.timeout ?? 30_000 }),
+          locator.click({ timeout: 10000 })
+        ]);
+        return popup;
+      }
       await locator.click({ timeout: 10000 });
       await page.waitForLoadState('domcontentloaded').catch(() => undefined);
       return;
+    }
     case 'fill':
       await locator.fill(step.value ?? '', { timeout: 10000 });
       return;
@@ -94,7 +102,7 @@ export async function validateSteps(
     ...(storageState ? { storageState } : {})
   });
   try {
-    const page = await newProjectPage(context, headers);
+    let page = await newProjectPage(context, headers);
     console.log(`[Validator] Using ${getBrowserName()}`);
     // A later capture may prove sensitive; do not create validation artifacts for capture flows.
     if (!steps.some((step) => step.action === 'captureValue' || step.action === 'httpRequest')) {
@@ -103,7 +111,8 @@ export async function validateSteps(
     }
 
     if (canNavigateInitialUrl) {
-      await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: 15000 });
+      const initialTimeout = steps[0]?.action === 'goto' ? steps[0].options?.timeout : undefined;
+      await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: initialTimeout ?? 15_000 });
     }
 
     for (const [index, step] of steps.entries()) {
@@ -132,7 +141,7 @@ export async function validateSteps(
           continue;
         }
 
-        await page.goto(resolveBrowserUrl(normalizedStep.value), { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await page.goto(resolveBrowserUrl(normalizedStep.value), { waitUntil: 'domcontentloaded', timeout: step.options?.timeout ?? 15_000 });
         pageKnown = true;
         results.push({ index, status: 'skipped' });
         continue;
@@ -263,10 +272,14 @@ export async function validateSteps(
 
         if (preferred.count === 1) {
           try {
-            await performValidationAction(page, step, step.selector);
+            page = await performValidationAction(page, step, step.selector) ?? page;
             results.push({ index, status: 'ok', selector: step.selector, resolvedCount: 1 });
             continue;
           } catch (error) {
+            if (step.options?.followPopup) {
+              results.push({ index, status: 'action_failed', selector: step.selector, resolvedCount: 1, error: summarizePlaywrightError(error) });
+              continue;
+            }
             primaryActionError = error;
             lastError = error;
           }
@@ -277,12 +290,13 @@ export async function validateSteps(
             continue;
           }
           try {
-            await performValidationAction(page, step, candidate);
+            page = await performValidationAction(page, step, candidate) ?? page;
             results.push({ index, status: 'ok', selector: candidate, resolvedCount: 1 });
             clicked = true;
             break;
           } catch (error) {
             lastError = error;
+            if (step.options?.followPopup) break;
           }
         }
 

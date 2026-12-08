@@ -182,7 +182,8 @@ export const StepSchema = z.object({
     .object({
       exact: z.boolean().optional(),
       timeout: z.number().int().positive().optional(),
-      nth: z.number().int().nonnegative().optional()
+      nth: z.number().int().nonnegative().optional(),
+      followPopup: z.boolean().optional()
     })
     .optional()
 }).superRefine((step, ctx) => {

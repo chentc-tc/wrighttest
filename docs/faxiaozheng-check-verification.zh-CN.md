@@ -1,12 +1,14 @@
 # 法小正工作台检查项验证记录
 
+[测试进度勾选表](./法小正测试规范/faxiaozheng-progress-checklist.zh-CN.md)
+
 ## 2026-12-07 · 我的办案
 
 [我的办案验证记录](./faxiaozheng-process-20261207.md)包含专用样本、手工测试、检查项归属和套件证据。修订详情加载等待和阅卷定位后，[基础流程套件最终 5/5 通过](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxcysg6y00jzp801ihb5oh7w)。工作台上一批的 5 个检查项已分别移入随手记、AI助手、刑事资讯。
 
 ## 2026-12-07 · PC 工作台及子模块
 
-[本批逐项核对表及运行证据](./faxiaozheng-workbench-20261207.md)涵盖 #893、#812、#823、#814、#813，共 35 个主步骤。[工作台主套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxco7oem00fhp801irosbvct)最终 7/10 通过，[子模块套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxcn64jj00f1p801bb0gysyh)最终 5/5 通过。两项空谈案检查前置不满足，快捷侧栏缺少两个新建入口。专用样本另复现档案卡片、日程数量和卡片悬浮色差异。
+[本批逐项核对表及运行证据](./faxiaozheng-workbench-20261207.md)涵盖 #893、#812、#823、#814、#813，共 35 个主步骤。13/15 个自动化检查在本批取得通过结果。主模块 8/10，通过记录来自整组运行和刷新认证后的单项复跑。子模块独立复跑 5/5。谈案空态受零谈案账号前置阻塞，快捷侧栏缺少两个新建入口。 [工作台主套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxd25oqr00ndp8019te8ddg7) · [工作台子模块套件](https://test.zhihuizhengan.com/projects/cmx5kq3jk000cae5g2e5k3jn6/suite-runs/cmxd23fhm00mzp801onlcb74x)
 
 ## 2026-12-04 · 我的谈案
 

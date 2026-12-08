@@ -85,5 +85,6 @@ export interface Step {
     exact?: boolean;
     timeout?: number;
     nth?: number;
+    followPopup?: boolean;
   };
 }

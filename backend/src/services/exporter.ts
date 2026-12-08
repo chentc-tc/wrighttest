@@ -264,8 +264,14 @@ function stepToCode(step: Step, variables: Record<string, string>, useEnvVars: b
     case 'httpRequest':
       return `${indent}// WRIGHTTEST_STEP ${JSON.stringify(step)}\n${indent}await __wtRunHttp(request, ${JSON.stringify(step.http ?? {})});`;
     case 'goto':
+      if (step.options?.timeout !== undefined) {
+        return `${indent}await page.goto(${valueExpr}, { waitUntil: "domcontentloaded", timeout: ${step.options.timeout} });`;
+      }
       return `${indent}await page.goto(${valueExpr});`;
     case 'click':
+      if (step.options?.followPopup) {
+        return `${indent}// WRIGHTTEST_STEP ${JSON.stringify(step)}\n${indent}page = (await Promise.all([page.waitForEvent("popup", { timeout: ${step.options.timeout ?? 30_000} }), ${selectorExpr}.click()]))[0];`;
+      }
       return `${indent}await ${selectorExpr}.click();`;
     case 'fill':
       return `${indent}await ${selectorExpr}.fill(${valueExpr});`;

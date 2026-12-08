@@ -242,10 +242,18 @@ async function performValidationAction(page, step, selector) {
   const locator = resolveLocator(page, selector);
 
   switch (step.action) {
-    case 'click':
+    case 'click': {
+      if (step.options?.followPopup) {
+        const [popup] = await Promise.all([
+          page.waitForEvent('popup', { timeout: step.options.timeout ?? 30000 }),
+          locator.click({ timeout: 10000 })
+        ]);
+        return popup;
+      }
       await locator.click({ timeout: 10000 });
       await page.waitForLoadState('domcontentloaded').catch(() => undefined);
       return;
+    }
     case 'fill':
       await locator.fill(step.value ?? '', { timeout: 10000 });
       return;
@@ -286,9 +294,10 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
         tracePath = path.join(dir, 'validation-' + randomUUID() + '.zip');
       } catch { /* Validation can still run if trace storage is unavailable. */ }
     }
-    const page = await siteHeaders.newProjectPage(context, headers);
+    let page = await siteHeaders.newProjectPage(context, headers);
     if (canNavigateInitialUrl) {
-      await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: 15000 });
+      const initialTimeout = steps[0]?.action === 'goto' ? steps[0].options?.timeout : undefined;
+      await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: initialTimeout ?? 15000 });
     }
 
     for (const [index, step] of steps.entries()) {
@@ -306,7 +315,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
           continue;
         }
 
-        await page.goto(resolveBrowserUrl(normalizedStep.value), { waitUntil: 'domcontentloaded', timeout: 15000 });
+        await page.goto(resolveBrowserUrl(normalizedStep.value), { waitUntil: 'domcontentloaded', timeout: step.options?.timeout ?? 15000 });
         pageKnown = true;
         results.push({ index, status: 'skipped' });
         continue;
@@ -436,7 +445,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
 
       if (count === 1) {
         try {
-          await performValidationAction(page, normalizedStep, selectedCandidate);
+          page = await performValidationAction(page, normalizedStep, selectedCandidate) ?? page;
           results.push({ index, status: 'ok', selector: step.selector, resolvedCount: count });
         } catch (error) {
           results.push({
@@ -454,7 +463,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
         const hrefCount = counts.get(hrefCandidate) ?? 0;
         if (hrefCount === 1) {
           try {
-            await performValidationAction(page, normalizedStep, hrefCandidate);
+            page = await performValidationAction(page, normalizedStep, hrefCandidate) ?? page;
             results.push({ index, status: 'ok', selector: hrefCandidate, resolvedCount: hrefCount });
           } catch (error) {
             results.push({
@@ -473,7 +482,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
         const scopedUnique = scopedSuggestions.find((candidate) => counts.get(candidate) === 1);
         if (scopedUnique) {
           try {
-            await performValidationAction(page, normalizedStep, scopedUnique);
+            page = await performValidationAction(page, normalizedStep, scopedUnique) ?? page;
             results.push({ index, status: 'ok', selector: scopedUnique, resolvedCount: 1 });
           } catch (error) {
             results.push({
@@ -490,7 +499,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
 
       if (count > 1 && uniqueCandidate) {
         try {
-          await performValidationAction(page, normalizedStep, uniqueCandidate);
+          page = await performValidationAction(page, normalizedStep, uniqueCandidate) ?? page;
           results.push({
             index,
             status: 'ok',
