@@ -1,7 +1,7 @@
 import './suites.css';
 import { SuitePicker } from '../components/catalog';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Input, Layout, Modal, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Checkbox, Input, InputNumber, Layout, Modal, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -10,10 +10,11 @@ import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import { EmptyState, PageHeader } from '../design-system';
 import { useProjectShell } from '../shell/ProjectShellContext';
-import type { Environment, Suite, Test } from '../types';
+import type { Environment, Suite, SuiteOptimization, Test } from '../types';
 
 const { Content } = Layout;
 const { Text } = Typography;
+const defaultOptimization: SuiteOptimization = { maxConcurrency: 1, reuse: 'OFF', resourceGroups: {} };
 
 function formatTime(value?: string | null, locale?: string) {
   return value ? new Date(value).toLocaleString(locale) : '—';
@@ -40,6 +41,7 @@ export default function SuitesPage() {
   const [executionMode, setExecutionMode] = useState<Suite['executionMode']>('INDEPENDENT');
   const [mappings, setMappings] = useState<Suite['executionConfig']['mappings']>([]);
   const [dataCaseIndexes, setDataCaseIndexes] = useState<Record<string, number>>({});
+  const [optimization, setOptimization] = useState<SuiteOptimization>(defaultOptimization);
   const [runModalOpen, setRunModalOpen] = useState(false);
   const [runSuiteId, setRunSuiteId] = useState<string | null>(null);
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<string | undefined>(undefined);
@@ -73,6 +75,7 @@ export default function SuitesPage() {
     setExecutionMode('INDEPENDENT');
     setMappings([]);
     setDataCaseIndexes({});
+    setOptimization(defaultOptimization);
     setModalOpen(true);
   };
 
@@ -83,6 +86,7 @@ export default function SuitesPage() {
     setExecutionMode(suite.executionMode ?? 'INDEPENDENT');
     setMappings(suite.executionConfig?.mappings ?? []);
     setDataCaseIndexes(suite.executionConfig?.dataCaseIndexes ?? {});
+    setOptimization(suite.executionConfig?.optimization ?? defaultOptimization);
     setModalOpen(true);
   };
 
@@ -105,7 +109,13 @@ export default function SuitesPage() {
         executionConfig: {
           orderedTestIds: selectedTestIds,
           mappings: executionMode === 'SEQUENTIAL' ? mappings : [],
-          dataCaseIndexes
+          dataCaseIndexes,
+          optimization: {
+            ...optimization,
+            maxConcurrency: executionMode === 'SEQUENTIAL' ? 1 : optimization.maxConcurrency,
+            resourceGroups: Object.fromEntries(Object.entries(optimization.resourceGroups)
+              .filter(([id, value]) => selectedTestIds.includes(id) && value.trim()).map(([id, value]) => [id, value.trim()]))
+          }
         }
       };
       if (editingSuite) {
@@ -279,6 +289,22 @@ export default function SuitesPage() {
               <Radio value="SEQUENTIAL">{t('suites.sequential')}</Radio>
             </Radio.Group>
           </div>
+          <Space wrap size="large">
+            <label>
+              <Text strong className="wt-suite-label">{t('execution.concurrencyLimit', 'Concurrency limit')}</Text>
+              <InputNumber min={1} max={16} precision={0} value={executionMode === 'SEQUENTIAL' ? 1 : optimization.maxConcurrency}
+                disabled={executionMode === 'SEQUENTIAL'} onChange={value => setOptimization({ ...optimization, maxConcurrency: value ?? 1 })} />
+            </label>
+            <label>
+              <Text strong className="wt-suite-label">{t('execution.reuse', 'Browser reuse')}</Text>
+              <Select value={optimization.reuse} style={{ minWidth: 180 }}
+                options={[
+                  { value: 'OFF', label: t('execution.off', 'Off') },
+                  { value: 'BROWSER', label: t('execution.browser', 'Browser process') },
+                  { value: 'PAGE', label: t('execution.page', 'Same resource page') }
+                ]} onChange={reuse => setOptimization({ ...optimization, reuse })} />
+            </label>
+          </Space>
 
           {selectedTestIds.filter((id) => (projectTests.find((item) => item.id === id)?.testData.length ?? 0) > 0).length > 0 ? <div>
             <Text strong>{t('suites.dataCaseSelection')}</Text>
@@ -288,6 +314,12 @@ export default function SuitesPage() {
               return <div key={testId} style={{ marginTop: 8 }}>
                 <Text type="secondary">{test.name}</Text>
                 <Select style={{ width: '100%' }} value={dataCaseIndexes[testId]} placeholder={t('suites.chooseDataCase')} options={enabledCases.map((item) => ({ value: item.originalIndex, label: item.name }))} onChange={(value) => setDataCaseIndexes((current) => ({ ...current, [testId]: value }))} />
+                {(optimization.maxConcurrency > 1 || optimization.reuse === 'PAGE' || optimization.resourceGroups[testId]) && <label>
+                  <Text>{t('execution.resourceGroup', 'Expected resource identifier')}</Text>
+                  <Input value={optimization.resourceGroups[testId] ?? ''} onChange={event => setOptimization({
+                    ...optimization, resourceGroups: { ...optimization.resourceGroups, [testId]: event.target.value }
+                  })} />
+                </label>}
               </div>;
             })}
           </div> : null}

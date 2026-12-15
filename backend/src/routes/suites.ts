@@ -1,15 +1,20 @@
 import { FastifyInstance } from 'fastify';
 import type { SuiteRunStatus } from '@prisma/client';
 import { z } from 'zod';
+import { suiteOptimizationSchema } from '../schemas/execution.schema';
+import { PERMIT_STALE_MS, recoverExecutionPermit } from '../services/run-execution';
 import prisma from '../prisma';
 import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
-import { createSuiteRun, getSafeSuiteRun, normalizeSuiteConfig, validateSuiteConfiguration, cancelSuiteRun, type SuiteExecutionConfig } from '../services/suite-runner';
+import { createSuiteRun, getSafeSuiteRun, normalizeSuiteConfig, validateSuiteConfiguration, cancelSuiteRun, completeSuiteChild, type SuiteExecutionConfig } from '../services/suite-runner';
+import { failAuthRefresh } from '../services/auth-state';
+import { updateBatchAfterRun } from '../queue/batch-sequencer';
 
 const SuiteSchema = z.object({
   name: z.string().min(1).max(100),
   testIds: z.array(z.string()).optional(),
   executionMode: z.enum(['INDEPENDENT', 'SEQUENTIAL']).optional(),
   executionConfig: z.object({
+    optimization: suiteOptimizationSchema.nullable().optional(),
     orderedTestIds: z.array(z.string()).optional(),
     mappings: z.array(z.object({
       sourceTestId: z.string().min(1), outputVariable: z.string().min(1),
@@ -37,6 +42,40 @@ async function validateConfig(projectId: string, testIds: string[], executionMod
 }
 
 export async function suiteRoutes(fastify: FastifyInstance) {
+  fastify.get<{ Params: { projectId: string } }>('/projects/:projectId/resource-blocks', async (req, reply) => {
+    const { projectId } = req.params;
+    try { await requireProjectRole(projectId, getAuthUser(req).userId, ['OWNER']); }
+    catch (error) { return reply.status(getProjectAccessStatusCode(error)).send({ error: 'Forbidden' }); }
+    return prisma.runResourcePermit.findMany({
+      where: { projectId, recoveredAt: null, OR: [
+        { blockedReason: { not: null } },
+        { finishedAt: null, heartbeatAt: { lt: new Date(Date.now() - PERMIT_STALE_MS) } }
+      ] },
+      orderBy: { startedAt: 'desc' }
+    });
+  });
+
+  fastify.post<{ Params: { projectId: string; runId: string } }>('/projects/:projectId/resource-blocks/:runId/recover', async (req, reply) => {
+    const { projectId, runId } = req.params;
+    try { await requireProjectRole(projectId, getAuthUser(req).userId, ['OWNER']); }
+    catch (error) { return reply.status(getProjectAccessStatusCode(error)).send({ error: 'Forbidden' }); }
+    if (!z.object({ stateRestored: z.literal(true), workerStopped: z.literal(true) }).safeParse(req.body).success) {
+      return reply.status(400).send({ error: 'Confirm that the previous execution stopped and the resource was restored.' });
+    }
+    const recovered = await recoverExecutionPermit(projectId, runId);
+    if (!recovered.count) return reply.status(409).send({ error: 'No recoverable resource block was found.' });
+    const run = await prisma.testRun.findUnique({ where: { id: runId }, select: { status: true, runMode: true, authStateId: true } });
+    if (run?.status === 'RUNNING') {
+      const error = 'Previous execution stopped before its result was saved. The project owner restored the resource.';
+      await completeSuiteChild(runId, 'FAILED', [], { status: 'FAILED', error, finishedAt: new Date() });
+      if (run.runMode === 'AUTH_REFRESH' && run.authStateId) {
+        await failAuthRefresh(run.authStateId, new Error(error));
+      }
+      await updateBatchAfterRun(runId);
+    }
+    return { runId, recovered: true };
+  });
+
   fastify.get<{ Params: { projectId: string } }>('/projects/:projectId/suites', async (req, reply) => {
     const { userId } = getAuthUser(req);
     try {
@@ -88,6 +127,7 @@ export async function suiteRoutes(fastify: FastifyInstance) {
       mappings: result.data.executionConfig?.mappings ?? [],
       dataCaseIndexes: result.data.executionConfig?.dataCaseIndexes ?? {}
     };
+    if (result.data.executionConfig?.optimization) executionConfig.optimization = result.data.executionConfig.optimization;
     try {
       await validateConfig(req.params.projectId, testIds, executionMode, executionConfig);
     } catch (error) {
@@ -125,6 +165,10 @@ export async function suiteRoutes(fastify: FastifyInstance) {
         mappings: result.data.executionConfig?.mappings ?? currentConfig.mappings,
         dataCaseIndexes: result.data.executionConfig?.dataCaseIndexes ?? currentConfig.dataCaseIndexes
       };
+      const optimization = result.data.executionConfig?.optimization;
+      if (optimization !== null && (optimization ?? currentConfig.optimization)) {
+        executionConfig.optimization = optimization ?? currentConfig.optimization;
+      }
 
       if (nextTestIds.length === 0) {
         return reply.status(400).send({ error: 'Select at least one test' });

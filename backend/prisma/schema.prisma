@@ -89,6 +89,7 @@ model Test {
   device                   String?
   steps                    Json               @default("[]")
   testData                 Json               @default("[]")
+  resourceGuard            Json?
   environmentId            String?
   useProjectAuthentication Boolean            @default(true)
   projectId                String
@@ -124,6 +125,8 @@ model TestRun {
   dataCaseVariables      Json?
   variablesSnapshot      String?
   runInputsSnapshot      String?
+  executionSnapshot      Json?
+  executionMetrics       Json?
   authStateId            String?
   batchId                String?
   batch                  TestRunBatch?     @relation(fields: [batchId], references: [id], onDelete: SetNull)
@@ -145,6 +148,24 @@ model TestRun {
   @@unique([suiteRunId, suiteOrder])
   @@index([authStateId])
   @@index([suiteRunId, suiteOrder])
+}
+
+// Deliberately independent of Run deletion. An unfinished write must remain fenced.
+model RunResourcePermit {
+  runId         String   @id
+  projectId     String
+  environmentId String?
+  suiteRunId    String?
+  resourceId    String?
+  exclusive     Boolean
+  startedAt     DateTime @default(now())
+  heartbeatAt   DateTime @default(now())
+  finishedAt    DateTime?
+  blockedReason String?
+  recoveredAt   DateTime?
+
+  @@index([projectId, finishedAt])
+  @@index([suiteRunId, finishedAt])
 }
 
 // File names are logical keys. Only validation traces have a direct project owner.

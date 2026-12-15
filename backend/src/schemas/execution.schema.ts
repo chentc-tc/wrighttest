@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+export const resourceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/);
+
+export const resourceGuardSchema = z.object({
+  variable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
+  identitySelector: z.string().trim().min(1).max(500),
+  cleanSelector: z.string().trim().min(1).max(500),
+  writePath: z.string().startsWith('/').max(500),
+  readinessPath: z.string().startsWith('/').max(500).optional(),
+  accountVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
+  reuseInitialNavigation: z.boolean().default(false)
+}).strict().superRefine((guard, ctx) => {
+  for (const field of ['writePath', 'readinessPath'] as const) {
+    const path = guard[field];
+    if (path && (path.includes('//') || !path.split('/').includes(`{{${guard.variable}}}`) ||
+      !/^\/[A-Za-z0-9_/-]+$/.test(path.replaceAll(`{{${guard.variable}}}`, 'resource')))) {
+      ctx.addIssue({ code: 'custom', path: [field], message: 'Use a path with the resource variable as a full path segment.' });
+    }
+  }
+  if (guard.accountVariable && !guard.readinessPath) {
+    ctx.addIssue({ code: 'custom', path: ['readinessPath'], message: 'Account verification requires a readiness endpoint.' });
+  }
+});
+
+export const suiteOptimizationSchema = z.object({
+  maxConcurrency: z.number().int().min(1).max(16).default(1),
+  reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).default('OFF'),
+  resourceGroups: z.record(z.string(), resourceIdSchema).default({})
+}).strict();
+
+export type ResourceGuard = z.infer<typeof resourceGuardSchema>;
+export type SuiteOptimization = z.infer<typeof suiteOptimizationSchema>;

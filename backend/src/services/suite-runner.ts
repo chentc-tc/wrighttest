@@ -5,6 +5,8 @@ import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import type { VariableEntry } from '../utils/variable-context';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { runStepProgress } from './run-step-progress';
+import { suiteOptimizationSchema, type SuiteOptimization } from '../schemas/execution.schema';
+import { summarizeOverlap } from './run-execution';
 
 const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -21,6 +23,7 @@ export type SuiteExecutionConfig = {
   orderedTestIds: string[];
   mappings: SuiteOutputMapping[];
   dataCaseIndexes: Record<string, number>;
+  optimization?: SuiteOptimization;
 };
 
 type SuiteLike = {
@@ -51,7 +54,8 @@ export function normalizeSuiteConfig(suite: Pick<SuiteLike, 'testIds' | 'executi
   return {
     orderedTestIds: Array.isArray(config.orderedTestIds) ? config.orderedTestIds : defaultOrder,
     mappings: Array.isArray(config.mappings) ? config.mappings : [],
-    dataCaseIndexes: config.dataCaseIndexes && typeof config.dataCaseIndexes === 'object' ? config.dataCaseIndexes : {}
+    dataCaseIndexes: config.dataCaseIndexes && typeof config.dataCaseIndexes === 'object' ? config.dataCaseIndexes : {},
+    ...(config.optimization ? { optimization: suiteOptimizationSchema.parse(config.optimization) } : {})
   };
 }
 
@@ -93,6 +97,9 @@ export function validateSuiteConfiguration(input: {
     if (getTestDataCases(test.testData).length > 0 && config.dataCaseIndexes[test.id] === undefined) {
       throw new Error(`Choose an enabled Test Data case for check "${test.id}".`);
     }
+  }
+  for (const testId of Object.keys(config.optimization?.resourceGroups ?? {})) {
+    if (!config.orderedTestIds.includes(testId)) throw new Error('A resource group references an unavailable check.');
   }
   if (executionMode === 'INDEPENDENT' && config.mappings.length > 0) {
     throw new Error('Variable mappings are only available in Sequential mode.');
@@ -200,10 +207,9 @@ export async function createSuiteRun(suite: SuiteLike, options: {
   return { suiteRun: safeSuiteRun(created.suiteRun as unknown as Record<string, unknown>), runs: created.created };
 }
 
-export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[]) {
+async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[]) {
   const run = await tx.testRun.findUnique({ where: { id: testRunId }, select: { suiteRunId: true, suiteOrder: true } });
   if (!run?.suiteRunId || run.suiteOrder === null) return null;
-  await tx.$queryRaw`SELECT "id" FROM "SuiteRun" WHERE "id" = ${run.suiteRunId} FOR UPDATE`;
   const suiteRun = await tx.suiteRun.findUnique({ where: { id: run.suiteRunId } });
   if (!suiteRun || suiteRun.status !== 'RUNNING') return null;
   const config = suiteRun.configSnapshot as unknown as SuiteExecutionConfig;
@@ -321,10 +327,15 @@ export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId
   return { ...nextRun, environmentId: suiteRun.environmentId };
 }
 
-export async function completeSuiteChild(testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[], data: Prisma.TestRunUpdateInput) {
+export async function completeSuiteChild(testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[], data: Prisma.TestRunUpdateInput, permit?: { blockedReason?: string }) {
   const next = await prisma.$transaction(async (tx) => {
     const current = await tx.testRun.findUnique({ where: { id: testRunId }, select: { suiteRunId: true } });
+    if (current?.suiteRunId) await tx.$queryRaw`SELECT "id" FROM "SuiteRun" WHERE "id" = ${current.suiteRunId} FOR UPDATE`;
     const run = await tx.testRun.update({ where: { id: testRunId }, data });
+    if (permit) await tx.runResourcePermit.updateMany({
+      where: { runId: testRunId, finishedAt: null },
+      data: { finishedAt: new Date(), blockedReason: permit.blockedReason ?? null }
+    });
     const nextRun = await finalizeSuiteChild(tx, testRunId, status, entries);
     if (current?.suiteRunId) {
       const parent = await tx.suiteRun.findUnique({ where: { id: current.suiteRunId }, select: { status: true } });
@@ -374,6 +385,10 @@ export async function recoverSuiteRuns() {
 }
 
 export async function expireSuiteHandoffs() {
+  // Recently completed permits invalidate parked pages if another run touched their resource.
+  await prisma.runResourcePermit.deleteMany({
+    where: { finishedAt: { lt: new Date(Date.now() - HANDOFF_TTL_MS) }, blockedReason: null }
+  });
   const expired = await prisma.suiteRun.findMany({
     where: { handoffExpiresAt: { lt: new Date() } },
     select: { id: true, status: true }
@@ -407,7 +422,7 @@ export async function getSafeSuiteRun(id: string) {
       finishedAt: true, createdAt: true,
       testRuns: {
         orderBy: { suiteOrder: 'asc' },
-        select: { id: true, testId: true, suiteOrder: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, stepResults: true, test: { select: { name: true } } }
+        select: { id: true, testId: true, suiteOrder: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, stepResults: true, executionMetrics: true, test: { select: { name: true } } }
       }
     }
   });
@@ -421,6 +436,8 @@ export async function getSafeSuiteRun(id: string) {
   return {
     ...run,
     testRuns: run.testRuns.map(({ stepResults, ...child }) => ({ ...child, ...runStepProgress({ ...child, stepResults }) })),
+    concurrency: summarizeOverlap(run.testRuns.filter(item => item.executionMetrics &&
+      !(item.executionMetrics as { admissionBlocked?: boolean }).admissionBlocked).map(item => item.executionMetrics)),
     orderedChecks: config.orderedTestIds.map((testId, order) => ({
       testId,
       name: testNames.get(testId) ?? testId,

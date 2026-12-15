@@ -397,7 +397,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
-    const { variablesSnapshot: _variablesSnapshot, tracePath: _tracePath, artifacts, ...publicRun } = run;
+    const { variablesSnapshot: _variablesSnapshot, runInputsSnapshot: _runInputs, executionSnapshot: _executionSnapshot, tracePath: _tracePath, artifacts, ...publicRun } = run;
     const stored = new Set(artifacts.map(item => item.filename));
     const protectedFrom = legacySensitiveFillIndex(run.stepResults);
     const allowed = legacyScreenshotAllowlist(run.stepResults, protectedFrom);

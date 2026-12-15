@@ -1,9 +1,10 @@
 import { loadRequestHeaders, newProjectPage } from '../services/request-headers';
 import '../setup-playwright-env';
-import { Worker, Job } from 'bullmq';
+import { DelayedError, UnrecoverableError, Worker, Job } from 'bullmq';
 import type { Prisma } from '@prisma/client';
 import type { Locator, Page } from 'playwright';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { saveScreenshot, saveFile, withTraceDirectory } from '../services/run-artifacts';
 import prisma from '../prisma';
 import redis from '../redis';
@@ -33,6 +34,14 @@ import { captureBrowserValue } from '../services/value-capture';
 import { isResultScreenshot, renderStepResult } from '../services/step-result-screenshot';
 import { generateTestDataValue, isSecretGeneratorStep } from '../services/test-data-generators';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
+import {
+  checkExecutionPermit, claimExecution, isBrowserWrite, PERMIT_STALE_MS, planExecution,
+  resolveManagedTarget, RUN_TIMEOUT_MS, type ExecutionCheck, type ManagedTarget
+} from '../services/run-execution';
+import type { SuiteExecutionConfig } from '../services/suite-runner';
+import {
+  acquireBrowser, closeExecutionBrowsers, keepParkedPage, ManagedPage, pageCompatibilityKey, ResourceCleanError, takeParkedPage
+} from '../services/execution-browser';
 import {
   buildActionCandidates,
   dedupe,
@@ -210,13 +219,22 @@ type RunStepResult = {
 let started = false;
 let testWorker: Worker<TestJobData> | null = null;
 let suiteRunCleanupTimer: NodeJS.Timeout | null = null;
+const workerId = randomUUID();
 
-async function runTest(job: Job<TestJobData>) {
+async function retryAdmission(job: Job<TestJobData>, token?: string): Promise<never> {
+  await job.moveToDelayed(Date.now() + 300 + Math.floor(Math.random() * 150), token);
+  throw new DelayedError();
+}
+
+async function runTest(job: Job<TestJobData>, token?: string) {
   const { testRunId, testId } = job.data;
-  const runSnapshot = await prisma.testRun.findUnique({ where: { id: testRunId }, include: { suiteRun: { select: { status: true } } } });
+  const runSnapshot = await prisma.testRun.findUnique({
+    where: { id: testRunId },
+    include: { suiteRun: { select: { status: true, executionMode: true, configSnapshot: true } }, test: true }
+  });
   if (!runSnapshot) throw new Error(`TestRun ${testRunId} not found`);
   if (runSnapshot.status === 'PASSED' || runSnapshot.status === 'FAILED') return;
-  if (runSnapshot.suiteRun?.status === 'CANCELLED') {
+  if (runSnapshot.status === 'PENDING' && runSnapshot.suiteRun?.status === 'CANCELLED') {
     await prisma.testRun.updateMany({
       where: { id: testRunId, status: 'PENDING' },
       data: { status: 'FAILED', error: 'Not started because the Suite Run was cancelled.', finishedAt: new Date(), durationMs: 0 }
@@ -224,20 +242,56 @@ async function runTest(job: Job<TestJobData>) {
     return;
   }
 
-  const claimed = await prisma.testRun.updateMany({ where: { id: testRunId, status: 'PENDING' }, data: { status: 'RUNNING' } });
-  if (claimed.count === 0) {
-    const latest = await prisma.testRun.findUnique({ where: { id: testRunId }, select: { status: true } });
-    if (latest?.status !== 'RUNNING') return;
+  if (runSnapshot.status === 'RUNNING') {
+    const permit = await prisma.runResourcePermit.findUnique({ where: { runId: testRunId } });
+    if (permit && !permit.finishedAt && Date.now() - permit.heartbeatAt.getTime() <= PERMIT_STALE_MS) {
+      return retryAdmission(job, token);
+    }
+    const error = 'Previous worker stopped with unknown state. Execution was not replayed.';
+    await completeSuiteChild(testRunId, 'FAILED', [], {
+      status: 'FAILED', error, finishedAt: new Date()
+    }, permit ? { blockedReason: error } : undefined);
+    if (runSnapshot.runMode === 'AUTH_REFRESH' && runSnapshot.authStateId) {
+      await failAuthRefresh(runSnapshot.authStateId, new Error(error));
+    }
+    await updateBatchAfterRun(testRunId);
+    return;
   }
-  await markBatchRunning(testRunId);
-
-  const test = await prisma.test.findUnique({ where: { id: testId } });
-  if (!test) {
-    throw new Error(`Test ${testId} not found`);
-  }
-
-  let variableContext = new VariableContext();
+  const test = { ...runSnapshot.test, ...(runSnapshot.executionSnapshot as unknown as ExecutionCheck | null) };
   const isAuthRefresh = runSnapshot.runMode === 'AUTH_REFRESH';
+  const sharedAuthentication = isAuthRefresh || Boolean(test.useProjectAuthentication && runSnapshot.environmentId);
+  let variableContext = new VariableContext();
+  let target: ManagedTarget | undefined;
+  let siteHeaders: Awaited<ReturnType<typeof loadRequestHeaders>> = [];
+  let invalid: string | undefined;
+  try {
+    let variables: ConstructorParameters<typeof VariableContext>[0] = {
+      testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>
+    };
+    if (runSnapshot.variablesSnapshot) {
+      variables = decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as typeof variables;
+    } else if (runSnapshot.environmentId) {
+      const environment = await prisma.environment.findUnique({ where: { id: runSnapshot.environmentId } });
+      variables.environmentVariables = (environment?.variables ?? {}) as Record<string, unknown>;
+    }
+    variableContext = new VariableContext(variables);
+    const config = runSnapshot.suiteRun?.configSnapshot as SuiteExecutionConfig | undefined;
+    if (!isAuthRefresh) target = resolveManagedTarget(test, variableContext, config?.optimization?.resourceGroups[testId]);
+    siteHeaders = await loadRequestHeaders(test.projectId);
+  } catch (error) {
+    invalid = variableContext.redact(error instanceof Error ? error.message : String(error));
+  }
+  const plan = planExecution({
+    suite: runSnapshot.suiteRun, suiteOrder: runSnapshot.suiteOrder, target,
+    sharedAuthentication: sharedAuthentication || siteHeaders.length > 0
+  });
+  const admission = await claimExecution({
+    ...plan,
+    runId: testRunId, suiteRunId: runSnapshot.suiteRunId, projectId: test.projectId,
+    environmentId: runSnapshot.environmentId, resourceId: target?.id ?? null, invalid
+  });
+  if (admission.status === 'wait') return retryAdmission(job, token);
+  if (admission.status === 'ignored') return;
 
   const steps = test.steps as unknown as Step[];
   const deviceConfig = resolveDeviceConfig(test.device);
@@ -250,7 +304,36 @@ async function runTest(job: Job<TestJobData>) {
   const startedAt = Date.now();
   let currentStep = 0;
   let browser: Awaited<ReturnType<typeof launchChromium>> | null = null;
+  let browserHandle: Awaited<ReturnType<typeof acquireBrowser>> | undefined;
   let context: Awaited<ReturnType<Awaited<ReturnType<typeof launchChromium>>['newContext']>> | null = null;
+  let managed: ManagedPage | undefined;
+  let reuseKey: string | undefined;
+  let pageReused = false;
+  let navigationReason = 'Cold navigation';
+  let browserCreated = 0;
+  let pagesCreated = 0;
+  let navigationReadyMs: number | undefined;
+  let reuseReadyMs = 0;
+  let cleanup: 'not-required' | 'verified' | 'unknown' = 'not-required';
+  let cleanupReason: string | undefined;
+  let legacyWritePossible = false;
+  let interrupted: Error | undefined;
+  let checking = false;
+  const checkPermit = async () => {
+    if (interrupted) throw interrupted;
+    await checkExecutionPermit(testRunId);
+    if (interrupted) throw interrupted;
+  };
+  const interrupt = (error: unknown) => {
+    interrupted ??= error instanceof Error ? error : new Error(String(error));
+    void context?.close().catch(() => undefined);
+  };
+  const monitor = admission.blocked ? undefined : setInterval(() => {
+    if (checking) return;
+    checking = true;
+    void checkPermit().catch(interrupt).finally(() => { checking = false; });
+  }, 500);
+  const timeout = admission.blocked ? undefined : setTimeout(() => interrupt(new Error('Run timed out.')), RUN_TIMEOUT_MS);
   let initialPage: Page | undefined;
   let resultPage: Page | undefined;
   let traceStarted = false;
@@ -258,7 +341,7 @@ async function runTest(job: Job<TestJobData>) {
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
   let firstSoftFailure: Error | null = null;
-  let interruption: Error | null = null;
+  let detachListeners: (() => void) | undefined;
   let executionPage: Page | undefined;
   let authFailure: Error | null = null;
   const configuredTimeout = Number(process.env.BROWSER_RUN_TIMEOUT_MS);
@@ -266,21 +349,11 @@ async function runTest(job: Job<TestJobData>) {
     ? configuredTimeout : 10 * 60_000;
   const hasBrowserSteps = steps.some(step => !['executeSql', 'assertDatabaseResult', 'generateData', 'httpRequest'].includes(step.action));
   const deadline = hasBrowserSteps ? startedAt + timeoutMs : Infinity;
-  const interrupt = (message: string) => {
-    if (interruption) return;
-    interruption = new Error(message);
-    void executionPage?.close().catch(() => undefined);
-  };
+  const timer = hasBrowserSteps && !admission.blocked ? setTimeout(() => interrupt(timeoutMessage), Math.max(0, deadline - Date.now())) : undefined;
   const timeoutMessage = 'Browser run exceeded its global timeout.';
-  const checkCancellation = async () => {
-    if (!runSnapshot.suiteRunId || interruption) return;
-    const suite = await prisma.suiteRun.findUnique({ where: { id: runSnapshot.suiteRunId }, select: { status: true } });
-    if (suite?.status === 'CANCELLED') interrupt('Browser run cancelled by project user.');
-  };
-  let cancellationCheck: Promise<void> | undefined;
   const ensureActive = () => {
     if (Date.now() >= deadline) interrupt(timeoutMessage);
-    if (interruption) throw interruption;
+    if (interrupted) throw interrupted;
     if (authFailure) throw authFailure;
   };
   const serializedSteps = () => JSON.parse(JSON.stringify(stepResults)) as Prisma.InputJsonValue;
@@ -289,34 +362,11 @@ async function runTest(job: Job<TestJobData>) {
 
   console.log(`[Worker] Using ${getBrowserName()} for test run ${testRunId}`);
 
-  await prisma.testRun.update({
-    where: { id: testRunId },
-    data: {
-      status: 'RUNNING',
-      totalSteps: steps.length,
-      currentStep: 0,
-      screenshots: [],
-      stepResults: []
-    }
-  });
-
-  const timer = hasBrowserSteps ? setTimeout(() => interrupt(timeoutMessage), Math.max(0, deadline - Date.now())) : undefined;
-  const poll = runSnapshot.suiteRunId ? setInterval(() => {
-    cancellationCheck ??= checkCancellation().catch(() => {
-      interrupt('Could not check whether the Suite Run was cancelled.');
-    }).finally(() => { cancellationCheck = undefined; });
-  }, 250) : undefined;
   try {
-    let variables: ConstructorParameters<typeof VariableContext>[0] = {
-      testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>
-    };
-    if (runSnapshot.variablesSnapshot) {
-      variables = decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as typeof variables;
-    } else if (runSnapshot.environmentId) {
-      const environment = await prisma.environment.findUnique({ where: { id: runSnapshot.environmentId } });
-      variables.environmentVariables = (environment?.variables ?? {}) as Record<string, unknown>;
-    }
-    variableContext = new VariableContext(variables);
+    if (admission.blocked) throw new Error(admission.blocked);
+    await markBatchRunning(testRunId);
+    await prisma.testRun.update({ where: { id: testRunId }, data: { totalSteps: steps.length, currentStep: 0 } });
+    await checkPermit();
     if (isAuthRefresh && !runSnapshot.authStateId) {
       throw new Error(`Authentication refresh run ${testRunId} is missing its authentication profile.`);
     }
@@ -332,13 +382,51 @@ async function runTest(job: Job<TestJobData>) {
       useProjectAuthentication: test.useProjectAuthentication,
       isAuthRefresh
     });
-    const siteHeaders = await loadRequestHeaders(test.projectId);
-    browser = await launchChromium();
-    context = await browser.newContext({
-      ...deviceConfig,
-      ...(siteHeaders.length ? { serviceWorkers: 'block' as const } : {}),
-      ...(storageState ? { storageState } : {})
-    });
+    if (plan.reuse === 'PAGE' && target?.reuseInitialNavigation && target.readinessUrl &&
+        ((!storageState && !siteHeaders.length) || target.accountId) && runSnapshot.suiteRunId) {
+      navigationReason = 'No compatible page from the immediately previous resource run on this worker';
+      reuseKey = pageCompatibilityKey({
+        suiteRunId: runSnapshot.suiteRunId, projectId: test.projectId, environmentId: runSnapshot.environmentId,
+        target, deviceConfig, siteHeaders, storageState
+      });
+      managed = await takeParkedPage(reuseKey, admission.previousRunId);
+      if (managed) {
+        try {
+          const readyStarted = Date.now();
+          await managed.enter(checkPermit);
+          await managed.verifyClean();
+          reuseReadyMs = Date.now() - readyStarted;
+          pageReused = true;
+          navigationReason = 'Verified clean page and explicitly reusable initial navigation';
+          context = managed.context;
+          browser = managed.browser.browser;
+        } catch {
+          await managed.close();
+          managed = undefined;
+          navigationReason = 'Previous page failed target, identity or clean-state verification';
+        }
+      }
+    } else if (plan.reuse === 'PAGE') {
+      navigationReason = 'Page reuse requires explicit navigation consent, a live readiness endpoint and a verified account when authenticated';
+    }
+    if (!context) {
+      browserHandle = await acquireBrowser(test.projectId, plan.reuse !== 'OFF' && !isAuthRefresh);
+      browser = browserHandle.browser;
+      browserCreated = Number(!browserHandle.reused);
+      await checkPermit();
+      context = await browser.newContext({
+        ...deviceConfig,
+        ...(target || siteHeaders.length ? { serviceWorkers: 'block' as const } : {}),
+        ...(target ? { acceptDownloads: false } : {}),
+        ...(storageState ? { storageState } : {})
+      });
+      if (target) {
+        managed = new ManagedPage(context, browserHandle, target);
+        await managed.initialize(siteHeaders);
+        await managed.enter(checkPermit);
+      }
+      pagesCreated++;
+    }
     try {
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       traceStarted = true;
@@ -346,15 +434,16 @@ async function runTest(job: Job<TestJobData>) {
       traceUnavailableReason = `Could not start tracing: ${errorMessage(error)}`;
     }
 
-    let page: Page = await newProjectPage(context, siteHeaders);
+    let page: Page = managed?.page ?? await newProjectPage(context, siteHeaders);
     const sensitiveFills = new Set<Locator>();
     initialPage = executionPage = page;
-    const watchPage = (target: Page) => target.on('crash', () => {
+    const onCrash = (target: Page) => {
       if (target === executionPage) interrupt('Browser page crashed.');
-    });
+    };
+    const watchPage = (target: Page) => target.on('crash', onCrash);
     watchPage(page);
     context.on('page', watchPage);
-    context.on('response', (response) => {
+    const onResponse = (response: import('playwright').Response) => {
       if (![401, 403].includes(response.status()) || !response.request().isNavigationRequest()) return;
       try {
         const frame = response.frame();
@@ -362,10 +451,15 @@ async function runTest(job: Job<TestJobData>) {
       } catch {
         // Navigation responses can arrive before Playwright has created their frame.
       }
-    });
+    };
+    context.on('response', onResponse);
+    detachListeners = () => {
+      context?.off('response', onResponse);
+      context?.off('page', watchPage);
+      context?.pages().forEach(p => p.off('crash', onCrash));
+    };
 
     for (const [index, rawStep] of steps.entries()) {
-      await checkCancellation();
       ensureActive();
       const previous = stepResults.at(-1);
       let step = rawStep;
@@ -398,12 +492,22 @@ async function runTest(job: Job<TestJobData>) {
         }
       }
       try {
+        await checkPermit();
         ensureActive();
         if (previous?.status === 'failed' && previous.failureMode === 'continue') previous.continued = true;
         step = variableContext.resolveStep(rawStep, index);
         const requirementIssue = validateStepRequirements(step);
         if (requirementIssue) {
           throw new Error(requirementIssue.message);
+        }
+        if (managed && isBrowserWrite(step.action)) {
+          await managed.verifyIdentity();
+          if (target?.accountId) await managed.verifyReadiness(false);
+          await checkPermit();
+          managed.allowWrites();
+        }
+        if (!managed && (isBrowserWrite(step.action) || ['executeSql', 'httpRequest'].includes(step.action))) {
+          legacyWritePossible = true;
         }
 
         const action = step.action;
@@ -499,9 +603,20 @@ async function runTest(job: Job<TestJobData>) {
             if (execution.failed) throw new Error(execution.error ?? 'HTTP assertion failed.');
             break;
           }
-          case 'goto':
-            await page.goto(resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded', timeout: step.options?.timeout });
+          case 'goto': {
+            const navigationStart = Date.now();
+            if (managed) {
+              if (!pageReused) {
+                await managed.navigate(step.options?.timeout);
+                await managed.verifyClean();
+                if (reuseKey) await managed.recordStorage();
+              }
+            } else {
+              await page.goto(resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded', timeout: step.options?.timeout });
+            }
+            if (index === 0) navigationReadyMs = Date.now() - navigationStart + reuseReadyMs;
             break;
+          }
           case 'click': {
             const opener = page;
             if (step.options?.followPopup) {
@@ -544,11 +659,15 @@ async function runTest(job: Job<TestJobData>) {
         ensureActive();
       } catch (error) {
         if (Date.now() >= deadline) interrupt(timeoutMessage);
-        error = interruption ?? authFailure ?? error;
+        error = interrupted ?? authFailure ?? error;
         if (error instanceof BrowserAssertionMismatch) mismatch = error;
         const message = error instanceof Error ? error.message : String(error);
         if (error instanceof Error && 'databaseSummary' in error) {
           databaseSummary = error.databaseSummary as SqlExecutionSummary;
+        }
+        if (error instanceof ResourceCleanError) {
+          cleanup = 'unknown';
+          cleanupReason = error.message;
         }
         stepError = error instanceof VariableEngineError
           ? error
@@ -619,7 +738,6 @@ async function runTest(job: Job<TestJobData>) {
       }
     }
 
-    await checkCancellation();
     ensureActive();
     if (isAuthRefresh) {
       // SPA login handlers can finish after the click action itself resolves.
@@ -637,8 +755,18 @@ async function runTest(job: Job<TestJobData>) {
   } catch (error) {
     runError = new Error(errorMessage(error));
   } finally {
-    clearTimeout(timer);
-    clearInterval(poll);
+    if (managed?.attemptedWrite || (managed && !runError)) {
+      try {
+        await checkPermit();
+        await managed.verifyClean();
+        cleanup = 'verified';
+        cleanupReason = undefined;
+      } catch (error) {
+        cleanup = 'unknown';
+        cleanupReason = `Clean state could not be verified: ${errorMessage(error)}`;
+        runError ??= new Error(cleanupReason);
+      }
+    }
     if (initialPage && stepResults.length === 0) {
       const name = `${testRunId}_run.png`;
       try {
@@ -671,16 +799,40 @@ async function runTest(job: Job<TestJobData>) {
       traceUnavailableReason = runError ? `Recording could not start: ${errorMessage(runError)}` : 'Browser context could not be initialized.';
     }
 
-    if (context) {
-      await context.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close context for ${testRunId}:`, errorMessage(closeError));
-      });
+    try {
+      detachListeners?.();
+      const keepPage = managed && reuseKey && !runError && !interrupted && tracePath && cleanup === 'verified'
+        && await keepParkedPage(reuseKey, testRunId, managed);
+      if (!keepPage) {
+        if (managed) {
+          await managed.close();
+        } else {
+          try {
+            await context?.close();
+          } catch (error) {
+            await browserHandle?.release(true);
+            browserHandle = undefined;
+            throw error;
+          } finally {
+            await browserHandle?.release();
+          }
+        }
+      }
+    } catch (error) {
+      cleanup = 'unknown';
+      cleanupReason = `Could not close or park the browser safely: ${errorMessage(error)}`;
+      runError ??= new Error(cleanupReason);
+      if (managed) await managed.close().catch(() => undefined);
     }
-
-    if (browser) {
-      await browser.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close browser for ${testRunId}:`, errorMessage(closeError));
-      });
+    clearInterval(monitor);
+    clearTimeout(timeout);
+    clearTimeout(timer);
+    if (interrupted) {
+      runError ??= interrupted;
+      if (managed?.attemptedWrite || legacyWritePossible) {
+        cleanup = 'unknown';
+        cleanupReason ??= 'Execution ended before resource cleanup could be verified.';
+      }
     }
   }
 
@@ -698,11 +850,28 @@ async function runTest(job: Job<TestJobData>) {
       totalSteps: steps.length,
       screenshots,
       stepResults: serializedSteps(),
-      error: (runError ?? firstSoftFailure)?.message ?? null,
+      error: runError ? errorMessage(runError) : firstSoftFailure?.message ?? null,
       tracePath,
-      traceUnavailableReason
+    traceUnavailableReason,
+    executionMetrics: {
+      resourceId: target?.id ?? null,
+      workerId,
+      admissionBlocked: Boolean(admission.blocked),
+      environmentId: runSnapshot.environmentId,
+      concurrencyLimit: plan.cap,
+      serialReason: plan.fallback ?? (plan.predecessors.length ? 'Earlier Check in the same resource group' : null),
+      requestedReuse: plan.reuse,
+      actualReuse: pageReused ? 'PAGE' : browser && !browserCreated ? 'BROWSER' : 'OFF',
+      navigationReason,
+      browserCreated, pagesCreated, queuedMs: admission.queuedMs, navigationReadyMs: navigationReadyMs ?? null,
+      executionStartedAt: new Date(startedAt).toISOString(),
+      executionFinishedAt: new Date().toISOString(),
+      cleanup,
+      cleanupReason: cleanupReason ?? null
+    }
     } as const;
-  await completeSuiteChild(testRunId, completionData.status, variableContext.getRuntimeEntries(), completionData);
+  await completeSuiteChild(testRunId, completionData.status, variableContext.getRuntimeEntries(), completionData,
+    admission.blocked ? undefined : { blockedReason: cleanupReason });
 
   const finalRun = await prisma.testRun.findUnique({ where: { id: testRunId } });
   if (finalRun && !isAuthRefresh) {
@@ -715,8 +884,8 @@ async function runTest(job: Job<TestJobData>) {
     console.error(`[Worker] Failed to update batch for test run ${testRunId}:`, batchError);
   });
 
-  if (runError) {
-    throw runError;
+  if (runError || firstSoftFailure) {
+    throw new UnrecoverableError(errorMessage(runError ?? firstSoftFailure));
   }
 }
 
@@ -750,6 +919,7 @@ export async function stopTestWorker() {
   if (suiteRunCleanupTimer) clearInterval(suiteRunCleanupTimer);
   suiteRunCleanupTimer = null;
   await testWorker.close();
+  await closeExecutionBrowsers();
   testWorker = null;
   started = false;
 }
