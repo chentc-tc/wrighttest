@@ -506,6 +506,7 @@ export interface Test {
 }
 
 export interface TestRun {
+  rawBrowserEvidence?: boolean;
   id: string;
   status: RunStatus;
   runMode?: RunMode;
@@ -543,6 +544,7 @@ export interface TestRun {
     index: number;
     action: StepAction;
     target: string;
+    inputValue?: string;
     status: 'passed' | 'failed';
     durationMs: number;
     screenshot?: string | null;

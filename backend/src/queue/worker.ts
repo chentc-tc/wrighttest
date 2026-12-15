@@ -13,7 +13,7 @@ import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from 
 import { isBrowserAssertion, type FailureMode, type Step } from '../types/step';
 import {
   BrowserAssertionMismatch, browserScreenshotMasks, isSensitiveAssertion, isSensitiveTarget,
-  redactBrowserEvidence, runBrowserAssertion, SENSITIVE_BROWSER_FIELDS
+  rawBrowserEvidence, redactBrowserEvidence, runBrowserAssertion, SENSITIVE_BROWSER_FIELDS
 } from '../services/browser-assertion';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { isKnownDevice, resolveDeviceConfig } from '../utils/devices';
@@ -203,6 +203,7 @@ type RunStepResult = {
   actualUnavailableReason?: string;
   continued?: boolean;
   sensitiveFill?: boolean;
+  inputValue?: string;
   error?: string | null;
   database?: SqlExecutionSummary;
   http?: HttpExecutionSummary;
@@ -465,6 +466,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       let step = rawStep;
       const assertion = isBrowserAssertion(rawStep.action);
       const failureMode = assertion ? (!isAuthRefresh && rawStep.failureMode === 'continue' ? 'continue' : 'stop') : undefined;
+      let comparison: Awaited<ReturnType<typeof runBrowserAssertion>>;
       let mismatch: BrowserAssertionMismatch | undefined;
       let sensitiveFill = rawStep.action === 'fill' && isSensitiveAssertion(rawStep);
       currentStep = index + 1;
@@ -512,7 +514,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
 
         const action = step.action;
         if (isBrowserAssertion(action)) {
-          await runBrowserAssertion(page, { ...step, action }, variableContext, sensitiveFills);
+          comparison = await runBrowserAssertion(page, { ...step, action }, variableContext, sensitiveFills);
         } else switch (action) {
           case 'generateData': {
             const variableName = step.saveAs!;
@@ -529,7 +531,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
               variableName,
               generator: step.generator!,
               secret,
-              ...(!secret ? { value: generatedValue } : {})
+              ...(rawBrowserEvidence() || !secret ? { value: generatedValue } : {})
             };
             break;
           }
@@ -553,7 +555,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
               type: entry.type,
               secret: entry.secret,
               createdByStep: index + 1,
-              ...(!entry.secret ? { value: capturedValue } : {})
+              ...(rawBrowserEvidence() || !entry.secret ? { value: capturedValue } : {})
             };
             break;
           }
@@ -592,7 +594,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
                 type: entry.type,
                 secret: entry.secret,
                 createdByStep: index + 1,
-                ...(!entry.secret ? { value: execution.savedValue } : {})
+                ...(rawBrowserEvidence() || !entry.secret ? { value: execution.savedValue } : {})
               };
             }
             break;
@@ -704,7 +706,9 @@ async function runTest(job: Job<TestJobData>, token?: string) {
           index,
           action: step.action,
           ...(step.action === 'fill' ? { sensitiveFill } : {}),
-          target: sensitiveFill || isSensitiveAssertion(rawStep) || mismatch?.expected === '[redacted]'
+          ...comparison,
+          ...(rawBrowserEvidence() && step.action === 'fill' ? { inputValue: step.value } : {}),
+          target: rawBrowserEvidence() ? getStepTarget(step) : sensitiveFill || isSensitiveAssertion(rawStep) || mismatch?.expected === '[redacted]'
             ? '[redacted]' : redactBrowserEvidence(assertion ? rawStep.selector ?? '' : getStepTarget(rawStep), variableContext),
           ...(failureMode ? { failureMode } : {}),
           ...(stepError ? { continued: false } : {}),
@@ -770,7 +774,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
     if (initialPage && stepResults.length === 0) {
       const name = `${testRunId}_run.png`;
       try {
-        await saveScreenshot(testRunId, name, await initialPage.screenshot({ timeout: 10000, mask: initialPage.frames().map(frame => frame.locator(SENSITIVE_BROWSER_FIELDS)) }));
+        await saveScreenshot(testRunId, name, await initialPage.screenshot({ timeout: 10000, mask: rawBrowserEvidence() ? [] : initialPage.frames().map(frame => frame.locator(SENSITIVE_BROWSER_FIELDS)) }));
         screenshots.push(name);
       } catch (error) {
         runError ??= new Error(`Could not save the run screenshot: ${errorMessage(error)}`);

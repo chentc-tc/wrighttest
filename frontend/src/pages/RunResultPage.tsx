@@ -277,7 +277,7 @@ export default function RunResultPage() {
         type: typeof result.generated.value,
         step: result.index + 1,
         secret: result.generated.secret,
-        value: result.generated.secret ? '••••••••' : String(result.generated.value ?? '—')
+        value: result.generated.secret && !run?.rawBrowserEvidence ? '••••••••' : String(result.generated.value ?? '—')
       });
       if (result.captured) rows.push({
         key: `captured:${result.index}:${result.captured.variableName}`,
@@ -286,7 +286,7 @@ export default function RunResultPage() {
         type: result.captured.type,
         step: result.captured.createdByStep,
         secret: result.captured.secret,
-        value: result.captured.secret ? '••••••••' : result.captured.value === null ? 'null' : typeof result.captured.value === 'object' ? JSON.stringify(result.captured.value) : String(result.captured.value ?? '—')
+        value: result.captured.secret && !run?.rawBrowserEvidence ? '••••••••' : result.captured.value === null ? 'null' : typeof result.captured.value === 'object' ? JSON.stringify(result.captured.value) : String(result.captured.value ?? '—')
       });
     }
     return rows;
@@ -717,7 +717,7 @@ export default function RunResultPage() {
                             { key: 'generator', label: t('testData.generatorLabel'), children: t(`testData.generator.${record.generated.generator}`) },
                             { key: 'scope', label: t('testData.scope'), children: t('testData.currentRun') },
                             { key: 'secret', label: t('testData.secret'), children: record.generated.secret ? t('testData.yes') : t('testData.no') },
-                            { key: 'value', label: t('testData.value'), children: record.generated.secret ? '••••••••' : String(record.generated.value ?? '—') }
+                            { key: 'value', label: t('testData.value'), children: record.generated.secret && !run?.rawBrowserEvidence ? '••••••••' : String(record.generated.value ?? '—') }
                           ]} />
                         </div>}
                         {record.captured && <div>
@@ -728,7 +728,7 @@ export default function RunResultPage() {
                             { key: 'type', label: t('capture.results.type'), children: record.captured.type },
                             { key: 'step', label: t('capture.results.step'), children: record.captured.createdByStep },
                             { key: 'secret', label: t('capture.results.secret'), children: record.captured.secret ? t('testData.yes') : t('testData.no') },
-                            { key: 'value', label: t('capture.results.value'), children: record.captured.secret ? '••••••••' : record.captured.value === null ? 'null' : typeof record.captured.value === 'object' ? JSON.stringify(record.captured.value) : String(record.captured.value ?? '—') }
+                            { key: 'value', label: t('capture.results.value'), children: record.captured.secret && !run?.rawBrowserEvidence ? '••••••••' : record.captured.value === null ? 'null' : typeof record.captured.value === 'object' ? JSON.stringify(record.captured.value) : String(record.captured.value ?? '—') }
                           ]} />
                         </div>}
                         {step?.sql && <div>

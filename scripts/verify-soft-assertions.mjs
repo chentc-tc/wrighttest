@@ -164,6 +164,7 @@ async function waitFor(read, accept) {
 }
 
 async function verifySensitiveFills(call) {
+  const raw = process.env.WRIGHTTEST_RAW_BROWSER_EVIDENCE === '1';
   const { PrismaClient } = await import('@prisma/client');
   const database = new URL(process.env.DATABASE_URL);
   assert.equal(database.hostname, '127.0.0.1');
@@ -229,24 +230,35 @@ async function verifySensitiveFills(call) {
       const status = await call('get_run_status', { runId: run.id });
       const results = await call('get_run_results', { runId: run.id });
       const history = await api('/tests/' + run.testId + '/runs');
-      for (const payload of [run, stored, history, status, results]) {
+      for (const payload of raw ? [] : [run, stored, history, status, results]) {
         assert.ok(!JSON.stringify(payload).includes(marker), 'Sensitive fill appeared in diagnostics');
       }
       assert.equal(status.failedSteps, run.failedSteps);
       assert.equal(status.executedSteps, run.executedSteps);
       for (const { stepResults } of [run, stored, results]) {
+        if (raw) {
+          assert.ok(stepResults[1].inputValue === marker);
+          assert.ok(stepResults[3].actual === marker && stepResults[3].expected === 'mismatch');
+          if (softMode) {
+            assert.ok(stepResults[5].captured.value === marker);
+            assert.ok(stepResults[6].actual.includes(marker));
+            assert.ok(stepResults[7].expected === marker);
+            assert.equal(stepResults[9].actual, 'changed');
+          }
+        }
         assert.equal(stepResults[2].status, 'passed');
         assert.equal(stepResults[3].failureMode, failureMode ?? 'stop');
         assert.equal(stepResults[3].continued, softMode);
         for (const i of softMode ? [3, 4, 6, 7, 9] : [3]) {
           assert.equal(stepResults[i].status, 'failed');
+          if (raw) continue;
           assert.equal(stepResults[i].actual, null);
           assert.equal(stepResults[i].expected, '[redacted]');
           assert.ok(stepResults[i].actualUnavailableReason);
         }
         if (softMode) {
           assert.equal(stepResults[5].captured.secret, true);
-          assert.equal(stepResults[5].captured.value, undefined);
+          if (!raw) assert.equal(stepResults[5].captured.value, undefined);
           assert.equal(stepResults[10].actual, 'public value');
           assert.equal(stepResults[10].expected, 'ordinary');
           assert.equal(stepResults[11].status, 'passed');
@@ -255,7 +267,7 @@ async function verifySensitiveFills(call) {
       await openUi('/runs/' + run.id, async ui => {
         await ui.getByRole('button', { name: '只看失败步骤' }).waitFor();
         const content = await ui.locator('body').innerText();
-        assert.ok(!content.includes(marker) && content.includes('[redacted]'));
+        assert.ok(raw ? content.includes(marker) : !content.includes(marker) && content.includes('[redacted]'));
         if (softMode) assert.ok(content.includes('public value') && content.includes('ordinary'));
       });
       let maskedImages = 0;
@@ -279,8 +291,8 @@ async function verifySensitiveFills(call) {
             return true;
           });
         }, { png, areas });
-        assert.deepEqual(masked, [true, true, true, false], 'Mask mismatch at step ' + (step.index + 1));
-        maskedImages++;
+        assert.deepEqual(masked, [!raw, !raw, !raw, false], 'Mask mismatch at step ' + (step.index + 1));
+        if (!raw) maskedImages++;
       }
       await evidence(name, run, { maskedImages, rawTraceOpened: true, verifiedChannels: ['storage', 'API', 'UI', 'MCP', 'PNG'] });
     }
@@ -542,6 +554,12 @@ for (const name of cases) {
     verify(secret, 'FAILED', 4, 4, 2);
     const safe = await call('get_run_results', { runId: secret.id });
     for (const payload of [secret, safe]) {
+      if (process.env.WRIGHTTEST_RAW_BROWSER_EVIDENCE === '1') {
+        assert.equal(payload.stepResults[1].actual, 'synthetic-password-marker');
+        assert.equal(payload.stepResults[1].expected, 'sensitive-expected-marker');
+        assert.ok(payload.stepResults[2].actual.includes('synthetic-signed-marker'));
+        continue;
+      }
       assert.doesNotMatch(JSON.stringify(payload), /synthetic-password-marker|sensitive-expected-marker|synthetic-signed-marker/);
       assert.equal(payload.stepResults[1].actual, null);
       assert.equal(payload.stepResults[1].expected, '[redacted]');
@@ -549,13 +567,14 @@ for (const name of cases) {
     assert.doesNotMatch(JSON.stringify(safe), /\?ticket=|%3Fticket/);
     assert.ok(safe.stepResults[1].screenshotOpenUrl.endsWith('/artifacts/screenshot/1'));
     const old = await call('get_run_results', { runId: historical.id });
-    assert.equal(old.stepResults[34].actual, undefined);
-    assert.match(old.stepResults[34].error, /0个月/);
+    const legacy = old.stepResults[34].actual === undefined;
+    if (legacy) assert.match(old.stepResults[34].error, /0个月/);
+    else assert.equal(old.stepResults[34].actual, '0个月 至 0个月');
     const all = await call('get_run_results', { runId: multiple.id });
     assert.deepEqual([all.status, all.executedSteps, all.passedSteps, all.failedSteps, all.unexecutedSteps, all.progressPercent], ['FAILED', 66, 63, 3, 0, 100]);
     assert.deepEqual(all.stepResults.filter(step => step.status === 'failed').map(step => [step.index, step.continued, Boolean(step.screenshotOpenUrl)]), [[34, true, true], [35, true, true], [36, true, true]]);
     await openUi(`/runs/${historical.id}`, async page => {
-      await page.getByText('未记录', { exact: true }).first().waitFor();
+      await page.getByText(legacy ? '未记录' : '0个月 至 0个月', { exact: true }).first().waitFor();
       await page.screenshot({ path: `${output}/A10-historical.png`, fullPage: true });
     });
     await openUi(`/runs/${multiple.id}`, async page => {

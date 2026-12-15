@@ -293,6 +293,16 @@ function safeRunPayload(run: RunPayload) {
     executionMetrics: run.executionMetrics,
     stepResults
   }, secrets);
+  if (run.rawBrowserEvidence === true) {
+    return {
+      ...metadata, screenshots, trace, rawBrowserEvidence: true, error: run.error,
+      stepResults: rawStepResults.map(step => {
+        if (!step || typeof step !== 'object' || Array.isArray(step)) return null;
+        const { screenshot, ...details } = step as Record<string, unknown>;
+        return { ...details, screenshotOpenUrl: screenshotLinks.get(screenshot) };
+      })
+    };
+  }
   return { ...metadata, screenshots, trace };
 }
 
@@ -560,7 +570,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
 
   server.registerTool('get_run_results', {
     annotations: { readOnlyHint: true },
-    description: `Get step results, trace state and artifact page links. Use openUrl or downloadPageUrl in a signed-in browser. Metadata masks secrets. Requires ${READ_ROLES}.`,
+    description: `Get step results, trace state and artifact page links. Use openUrl or downloadPageUrl in a signed-in browser. Browser evidence follows the server configuration. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
     try { return result(safeRunPayload(await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }

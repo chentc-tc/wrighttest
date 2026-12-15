@@ -10,7 +10,7 @@ import { isSecretVariableName } from '../utils/variable-context';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { parseByteRange, resolveArtifactPath } from '../services/artifact-path';
 import { runStepProgress } from '../services/run-step-progress';
-import { legacySensitiveFillIndex, redactBrowserEvidence, withholdLegacyEvidence } from '../services/browser-assertion';
+import { legacySensitiveFillIndex, rawBrowserEvidence, redactBrowserEvidence, withholdLegacyEvidence } from '../services/browser-assertion';
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
@@ -429,6 +429,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     const screenshotIndices = screenshotUrls.flatMap((url, index) => url ? [index] : []);
     return {
       ...publicRun,
+      rawBrowserEvidence: rawBrowserEvidence(),
       ...(protectedFrom >= 0 && run.error ? { error: 'Sensitive historical diagnostics were withheld.' } : {}),
       ...runStepProgress(run),
       test: {

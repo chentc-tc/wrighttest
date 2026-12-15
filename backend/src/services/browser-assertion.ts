@@ -27,6 +27,9 @@ export class BrowserAssertionMismatch extends Error {
   }
 }
 
+// Explicit local test setting. Access to results still requires project membership.
+export const rawBrowserEvidence = () => process.env.WRIGHTTEST_RAW_BROWSER_EVIDENCE === '1';
+
 export const SENSITIVE_BROWSER_FIELDS = [
   'input[type=password]', 'input[type=hidden]', 'input[autocomplete$=password]', 'input[autocomplete=one-time-code]', '[data-sensitive]',
   ...['id', 'name', 'data-testid', 'aria-label'].flatMap(attribute =>
@@ -36,6 +39,7 @@ export const SENSITIVE_BROWSER_FIELDS = [
 const signedParameter = /signature|^sig$|^x-amz-|^x-goog-|^ticket$/i;
 
 export function redactBrowserEvidence(value: string, variables?: VariableContext) {
+  if (rawBrowserEvidence()) return value;
   return (variables ? variables.redact(value) : value).replace(/https?:\/\/[^\s"'<>]+/gi, candidate => {
     try {
       const url = new URL(candidate);
@@ -83,6 +87,7 @@ export async function isSensitiveTarget(target: Locator, fills: ReadonlySet<Loca
 }
 
 export async function browserScreenshotMasks(page: Page, step: Step, variables: VariableContext, fills: ReadonlySet<Locator>) {
+  if (rawBrowserEvidence()) return [];
   const secrets = [...new Set(variables.getSecretValues())];
   const mask = [...fills].filter(locator => locator.page() === page);
   for (const frame of page.frames()) {
@@ -115,7 +120,7 @@ const withheldComparison = {
 // Earlier workers hid the fill target but did not identify later aliases or echoes.
 // Do not infer historical sensitivity from a potentially edited Check.
 export function legacySensitiveFillIndex(results: unknown) {
-  if (!Array.isArray(results)) return -1;
+  if (rawBrowserEvidence() || !Array.isArray(results)) return -1;
   return results.findIndex(step => step?.action === 'fill' && step.sensitiveFill === undefined &&
     (step.target === '[redacted]' || step.secret === true));
 }
@@ -194,7 +199,12 @@ export async function runBrowserAssertion(page: Page, step: Step & { action: Bro
   }
 
   const result = await (target as unknown as ExpectTarget)._expect(expression, { timeout, ...options });
-  if (result.matches) return;
+  if (result.matches) {
+    if (!rawBrowserEvidence()) return;
+    const received = result.received?.value;
+    const actual = typeof received === 'string' || typeof received === 'number' || typeof received === 'boolean' ? received : null;
+    return { expected, actual, ...(actual === null ? { actualUnavailableReason: 'Matcher returned no value.' } : {}) };
+  }
   const missingTarget = Boolean(locator && result.errorMessage === 'Error: element(s) not found');
   const received = result.received?.value;
   const observed = typeof received === 'string' || typeof received === 'number' || typeof received === 'boolean';
@@ -208,6 +218,9 @@ export async function runBrowserAssertion(page: Page, step: Step & { action: Bro
   if (action === 'assertVisible' || action === 'assertHidden') actual = received === 'visible';
   if (action === 'assertChecked' && !missingTarget) actual = received === 'checked' ? true : received === 'unchecked' ? false : null;
 
+  if (rawBrowserEvidence()) {
+    throw new BrowserAssertionMismatch(expected, actual, actual === null ? 'No comparable value was recorded.' : undefined);
+  }
   const sensitiveTarget = !missingTarget && locator && (action === 'assertText' || action === 'assertValue') &&
     await isSensitiveTarget(locator, fills);
   const sensitiveUrlPattern = action === 'assertURL' && (isSecretVariableName(value) || /(?:sig(?:nature)?|ticket|x-amz-[a-z-]+|x-goog-[a-z-]+)=/i.test(value));
