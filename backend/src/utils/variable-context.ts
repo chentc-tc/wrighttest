@@ -119,6 +119,8 @@ export class VariableContext {
   private readonly runtime = new Map<string, VariableEntry>();
   private readonly resolver: VariableResolver;
   private readonly secretNames: Set<string>;
+  // Literal browser fills need redaction without becoming addressable variables.
+  private readonly sensitiveInputs = new Set<string>();
 
   constructor(input: {
     projectVariables?: Record<string, unknown>;
@@ -256,14 +258,19 @@ export class VariableContext {
     return [...this.runtime.values()].map((entry) => ({ ...entry, value: cloneAndValidateValue(entry.value, entry.name) }));
   }
 
+  rememberSensitiveInput(value: string) {
+    if (value) this.sensitiveInputs.add(value);
+  }
+
   getSecretValues() {
-    return this.getAllEntries()
+    const variables = this.getAllEntries()
       .filter((entry) => entry.secret && entry.value !== null)
       .map((entry) => {
         if (entry.value === null) return '';
         return typeof entry.value === 'object' ? JSON.stringify(entry.value) : String(entry.value);
       })
       .filter((value) => value.length > 0);
+    return [...this.sensitiveInputs, ...variables];
   }
 
   redact(text: string) {

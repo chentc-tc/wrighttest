@@ -51,6 +51,92 @@ export function isSensitiveAssertion(step: Step) {
   return Boolean(step.secret || (step.selector && isSecretVariableName(step.selector)));
 }
 
+// Match the actual browser node, including a fill through a label or a fallback locator.
+// Only inspect identity and field metadata here. The matcher supplies the recorded value.
+export async function isSensitiveTarget(target: Locator, fills: ReadonlySet<Locator>) {
+  try {
+    for (const fill of fills) {
+      if (fill.page() !== target.page()) continue;
+      const nodes = await fill.elementHandles();
+      try {
+        const sameControl = await target.evaluateAll((targets, filled) => {
+          return targets.some(node => {
+            const targetControl = node instanceof HTMLLabelElement ? node.control ?? node : node;
+            return filled.some(input => targetControl.contains(input instanceof HTMLLabelElement ? input.control ?? input : input));
+          });
+        }, nodes);
+        if (sameControl) return true;
+      } finally {
+        await Promise.all(nodes.map(node => node.dispose()));
+      }
+    }
+    return await target.evaluateAll((nodes, selectors) => {
+      if (nodes.length !== 1) return true;
+      const node = nodes[0];
+      const control = node instanceof HTMLLabelElement ? node.control : node.closest('label')?.control;
+      return Boolean(node.closest(selectors) || node.querySelector(selectors) || control?.closest(selectors));
+    }, SENSITIVE_BROWSER_FIELDS);
+  } catch {
+    // A detached frame or changed document cannot establish that the target is safe.
+    return true;
+  }
+}
+
+export async function browserScreenshotMasks(page: Page, step: Step, variables: VariableContext, fills: ReadonlySet<Locator>) {
+  const secrets = [...new Set(variables.getSecretValues())];
+  const mask = [...fills].filter(locator => locator.page() === page);
+  for (const frame of page.frames()) {
+    mask.push(frame.locator(SENSITIVE_BROWSER_FIELDS));
+    for (const value of secrets) mask.push(frame.getByText(value, { exact: !fills.size && value.length < 3 }));
+    if (!fills.size || !secrets.length) continue;
+
+    // An app may copy the fill into another control's live value, invisible to getByText.
+    // Compare in the worker so no secret list is sent to page scripts or third-party frames.
+    const controls = frame.locator('input:not([type=password]):not([type=hidden]), textarea');
+    const displayed = await controls.evaluateAll(nodes => nodes.map(node =>
+      node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node.value : ''
+    ));
+    displayed.forEach((value, index) => {
+      if (secrets.some(secret => value.includes(secret))) mask.push(controls.nth(index));
+    });
+  }
+  if (step.action !== 'fill' && isSensitiveAssertion(step)) {
+    mask.push(step.selector ? resolveLocator(page, step.selector) : page.locator('body'));
+  }
+  return mask;
+}
+
+const withheldComparison = {
+  expected: '[redacted]',
+  actual: null,
+  actualUnavailableReason: 'Sensitive assertion evidence was withheld.'
+} as const;
+
+// Earlier workers hid the fill target but did not identify later aliases or echoes.
+// Do not infer historical sensitivity from a potentially edited Check.
+export function legacySensitiveFillIndex(results: unknown) {
+  if (!Array.isArray(results)) return -1;
+  return results.findIndex(step => step?.action === 'fill' && step.sensitiveFill === undefined &&
+    (step.target === '[redacted]' || step.secret === true));
+}
+
+export function withholdLegacyEvidence(result: Record<string, unknown>) {
+  const hasComparison = typeof result.actual === 'string' || typeof result.expected === 'string';
+  return {
+    index: result.index,
+    action: result.action,
+    status: result.status,
+    durationMs: result.durationMs,
+    failureMode: result.failureMode,
+    continued: result.continued,
+    target: '[redacted]',
+    ...(hasComparison ? withheldComparison : {}),
+    error: result.error ? 'Sensitive historical diagnostics were withheld.' : null,
+    screenshot: null,
+    ...(result.screenshot || result.screenshotError ? { screenshotError: 'Sensitive historical screenshot was withheld.' } : {})
+  };
+}
+
 function textMatcher(value: string | RegExp, normalizeWhiteSpace = false, matchSubstring = false): TextMatcher[] {
   return [{
     ...(typeof value === 'string' ? { string: value } : { regexSource: value.source, regexFlags: value.flags }),
@@ -67,7 +153,7 @@ function assertionPattern(value: string) {
   }
 }
 
-export async function runBrowserAssertion(page: Page, step: Step & { action: BrowserAssertionAction }, variables: VariableContext) {
+export async function runBrowserAssertion(page: Page, step: Step & { action: BrowserAssertionAction }, variables: VariableContext, fills: ReadonlySet<Locator>) {
   const { action } = step;
   const timeout = step.options?.timeout ?? 10_000;
   const exact = step.options?.exact;
@@ -122,16 +208,13 @@ export async function runBrowserAssertion(page: Page, step: Step & { action: Bro
   if (action === 'assertVisible' || action === 'assertHidden') actual = received === 'visible';
   if (action === 'assertChecked' && !missingTarget) actual = received === 'checked' ? true : received === 'unchecked' ? false : null;
 
-  // Inspect only sensitivity metadata, never re-read the value used by the comparison.
-  const sensitiveTarget = locator && (action === 'assertText' || action === 'assertValue') && await locator.evaluateAll((nodes, selectors) => {
-    if (nodes.length !== 1) return true;
-    const node = nodes[0];
-    const control = node instanceof HTMLLabelElement ? node.control : node.closest('label')?.control;
-    return Boolean(node.closest(selectors) || node.querySelector(selectors) || control?.closest(selectors));
-  }, SENSITIVE_BROWSER_FIELDS).catch(() => true);
+  const sensitiveTarget = !missingTarget && locator && (action === 'assertText' || action === 'assertValue') &&
+    await isSensitiveTarget(locator, fills);
   const sensitiveUrlPattern = action === 'assertURL' && (isSecretVariableName(value) || /(?:sig(?:nature)?|ticket|x-amz-[a-z-]+|x-goog-[a-z-]+)=/i.test(value));
-  const sensitive = isSensitiveAssertion(step) || sensitiveUrlPattern || (!missingTarget && sensitiveTarget);
-  if (sensitive) throw new BrowserAssertionMismatch('[redacted]', null, 'Sensitive assertion evidence was withheld.');
+  const echoedSecret = [expected, actual].some(item => typeof item === 'string' && variables.redact(item) !== item);
+  if (isSensitiveAssertion(step) || sensitiveUrlPattern || sensitiveTarget || echoedSecret) {
+    throw new BrowserAssertionMismatch(withheldComparison.expected, null, withheldComparison.actualUnavailableReason);
+  }
   const safe = (item: AssertionValue) => typeof item === 'string' ? redactBrowserEvidence(item, variables).slice(0, 4096) : item;
   throw new BrowserAssertionMismatch(safe(expected), actual === null ? null : safe(actual), actual === null ? 'No comparable value was recorded.' : undefined);
 }

@@ -2,7 +2,7 @@ import { loadRequestHeaders, newProjectPage } from '../services/request-headers'
 import '../setup-playwright-env';
 import { Worker, Job } from 'bullmq';
 import type { Prisma } from '@prisma/client';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import path from 'node:path';
 import { saveScreenshot, saveFile, withTraceDirectory } from '../services/run-artifacts';
 import prisma from '../prisma';
@@ -10,7 +10,10 @@ import redis from '../redis';
 import { testQueuePrefix, type TestJobData } from './queue';
 import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from './batch-sequencer';
 import { isBrowserAssertion, type FailureMode, type Step } from '../types/step';
-import { BrowserAssertionMismatch, isSensitiveAssertion, redactBrowserEvidence, runBrowserAssertion, SENSITIVE_BROWSER_FIELDS } from '../services/browser-assertion';
+import {
+  BrowserAssertionMismatch, browserScreenshotMasks, isSensitiveAssertion, isSensitiveTarget,
+  redactBrowserEvidence, runBrowserAssertion, SENSITIVE_BROWSER_FIELDS
+} from '../services/browser-assertion';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { isKnownDevice, resolveDeviceConfig } from '../utils/devices';
 import { resolveLocator } from '../utils/locator';
@@ -62,7 +65,8 @@ async function runSingleTargetAction(
   page: Page,
   index: number,
   action: TargetAction,
-  step: Step
+  step: Step,
+  beforeFill?: (locator: Locator) => Promise<void>
 ) {
   if (!step.selector) {
     throw new Error(`${action} failed: selector is required for step ${index + 1}.`);
@@ -77,6 +81,7 @@ async function runSingleTargetAction(
           await locator.click({ timeout: 10000 });
           break;
         case 'fill':
+          await beforeFill?.(locator);
           await locator.fill(step.value!);
           break;
         case 'press':
@@ -136,6 +141,7 @@ async function runSingleTargetAction(
           await locator.click({ timeout: 10000 });
           break;
         case 'fill':
+          await beforeFill?.(locator);
           await locator.fill(step.value!);
           break;
         case 'press':
@@ -187,6 +193,7 @@ type RunStepResult = {
   actual?: string | number | boolean | null;
   actualUnavailableReason?: string;
   continued?: boolean;
+  sensitiveFill?: boolean;
   error?: string | null;
   database?: SqlExecutionSummary;
   http?: HttpExecutionSummary;
@@ -340,7 +347,7 @@ async function runTest(job: Job<TestJobData>) {
     }
 
     let page: Page = await newProjectPage(context, siteHeaders);
-    const sensitiveFills = new Set<string>();
+    const sensitiveFills = new Set<Locator>();
     initialPage = executionPage = page;
     const watchPage = (target: Page) => target.on('crash', () => {
       if (target === executionPage) interrupt('Browser page crashed.');
@@ -365,6 +372,7 @@ async function runTest(job: Job<TestJobData>) {
       const assertion = isBrowserAssertion(rawStep.action);
       const failureMode = assertion ? (!isAuthRefresh && rawStep.failureMode === 'continue' ? 'continue' : 'stop') : undefined;
       let mismatch: BrowserAssertionMismatch | undefined;
+      let sensitiveFill = rawStep.action === 'fill' && isSensitiveAssertion(rawStep);
       currentStep = index + 1;
       const stepStartedAt = Date.now();
       let stepError: Error | null = null;
@@ -400,7 +408,7 @@ async function runTest(job: Job<TestJobData>) {
 
         const action = step.action;
         if (isBrowserAssertion(action)) {
-          await runBrowserAssertion(page, { ...step, action }, variableContext);
+          await runBrowserAssertion(page, { ...step, action }, variableContext, sensitiveFills);
         } else switch (action) {
           case 'generateData': {
             const variableName = step.saveAs!;
@@ -425,9 +433,13 @@ async function runTest(job: Job<TestJobData>) {
             const variableName = step.saveAs!;
             variableContext.assertRuntimeWritable(variableName, step.replace, index);
             const { value: capturedValue, secret: sourceSecret } = await captureBrowserValue(page, step);
+            const sensitiveCapture = typeof capturedValue === 'string' && (
+              variableContext.redact(capturedValue) !== capturedValue ||
+              (step.selector && await isSensitiveTarget(resolveLocator(page, step.selector), sensitiveFills))
+            );
             variableContext.setRuntime(variableName, capturedValue, {
               source: 'captured',
-              secret: Boolean(step.secret || sourceSecret || isSecretVariableName(variableName)),
+              secret: Boolean(step.secret || sourceSecret || sensitiveCapture || isSecretVariableName(variableName)),
               createdByStep: index + 1, replace: step.replace
             });
             const entry = variableContext.resolve(variableName)!;
@@ -504,8 +516,15 @@ async function runTest(job: Job<TestJobData>) {
             break;
           }
           case 'fill':
-            if (step.secret || variableContext.redact(step.value!) !== step.value) sensitiveFills.add(step.selector!);
-            await runSingleTargetAction(page, index, 'fill', step);
+            sensitiveFill ||= isSensitiveAssertion(step) || variableContext.redact(step.value!) !== step.value;
+            if (sensitiveFill) variableContext.rememberSensitiveInput(step.value!);
+            await runSingleTargetAction(page, index, 'fill', step, async locator => {
+              if (!sensitiveFill && await isSensitiveTarget(locator, sensitiveFills)) {
+                sensitiveFill = true;
+                variableContext.rememberSensitiveInput(step.value!);
+              }
+              if (sensitiveFill) sensitiveFills.add(locator);
+            });
             break;
           case 'press':
             await runSingleTargetAction(page, index, 'press', step);
@@ -550,15 +569,7 @@ async function runTest(job: Job<TestJobData>) {
             screenshotPage = resultPage;
           }
           const filename = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
-          const secrets = summary ? [] : [...new Set(variableContext.getSecretValues())];
-          const mask = summary ? [] : screenshotPage.frames().flatMap(frame => [
-            frame.locator(SENSITIVE_BROWSER_FIELDS),
-            ...secrets.map(value => frame.getByText(value, { exact: value.length < 3 }))
-          ]);
-          if (!summary) for (const selector of sensitiveFills) mask.push(resolveLocator(page, selector));
-          if (!summary && isSensitiveAssertion(step)) {
-            mask.push(!step.selector ? page.locator('body') : resolveLocator(page, step.selector));
-          }
+          const mask = summary ? [] : await browserScreenshotMasks(screenshotPage, step, variableContext, sensitiveFills);
           await saveScreenshot(testRunId, filename, await screenshotPage.screenshot({ fullPage: summary, timeout: 10_000, mask }));
           screenshots.push(filename);
           screenshot = filename;
@@ -573,7 +584,8 @@ async function runTest(job: Job<TestJobData>) {
         stepResults.push({
           index,
           action: step.action,
-          target: isSensitiveAssertion(rawStep) || mismatch?.expected === '[redacted]'
+          ...(step.action === 'fill' ? { sensitiveFill } : {}),
+          target: sensitiveFill || isSensitiveAssertion(rawStep) || mismatch?.expected === '[redacted]'
             ? '[redacted]' : redactBrowserEvidence(assertion ? rawStep.selector ?? '' : getStepTarget(rawStep), variableContext),
           ...(failureMode ? { failureMode } : {}),
           ...(stepError ? { continued: false } : {}),
@@ -623,7 +635,7 @@ async function runTest(job: Job<TestJobData>) {
       });
     }
   } catch (error) {
-    runError = error instanceof Error ? error : new Error(String(error));
+    runError = new Error(errorMessage(error));
   } finally {
     clearTimeout(timer);
     clearInterval(poll);

@@ -11,7 +11,7 @@ assert.equal(new URL(VITE_BACKEND_URL).hostname, '127.0.0.1');
 assert.equal(new URL(FRONTEND_URL).hostname, '127.0.0.1');
 assert.ok(SOFT_ASSERT_FIXTURE_PORT);
 const fixture = `http://127.0.0.1:${SOFT_ASSERT_FIXTURE_PORT}`;
-const output = '.soft-assert-local';
+const output = process.env.SOFT_ASSERT_OUTPUT ?? '.soft-assert-local';
 await mkdir(output, { recursive: true });
 assert.match(process.env.BULLMQ_PREFIX ?? '', /^wt-soft-assert-/);
 
@@ -163,8 +163,123 @@ async function waitFor(read, accept) {
   throw new Error('Timed out waiting for acceptance evidence');
 }
 
+async function verifySensitiveFills(call) {
+  const { PrismaClient } = await import('@prisma/client');
+  const database = new URL(process.env.DATABASE_URL);
+  assert.equal(database.hostname, '127.0.0.1');
+  assert.equal(database.port, process.env.POSTGRES_PORT);
+  const prisma = new PrismaClient();
+  const marker = randomUUID();
+  const alias = 'input[name=entry]';
+  const html = `<!doctype html><meta charset="utf-8">
+    <input id="entry" name="entry" oninput="document.querySelector('output').textContent='Echo '+this.value; document.querySelector('textarea').value=this.value">
+    <output style="display:block;width:460px;height:28px"></output>
+    <textarea readonly></textarea>
+    <input id="control" value="public value">
+    <button onclick="document.querySelector('#entry').value='changed'">Change</button>`;
+  const url = 'data:text/html,' + encodeURIComponent(html);
+  const browser = await chromium.launch({ executablePath: PLAYWRIGHT_EXECUTABLE_PATH });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    await page.goto(url);
+    await page.fill('#entry', marker);
+    assert.ok(await page.locator(alias).inputValue() === marker);
+    assert.ok((await page.locator('output').innerText()).includes(marker));
+    assert.ok(await page.locator('textarea').inputValue() === marker);
+    const areas = await Promise.all(['#entry', 'output', 'textarea', '#control'].map(selector => page.locator(selector).boundingBox()));
+    await page.click('button');
+    assert.ok(await page.locator(alias).inputValue() === 'changed');
+    const compare = (selector, expected, failureMode) => fast('assertValue', { selector, expected, failureMode });
+    const scenarios = [
+      ['default', '#entry', undefined],
+      ['stop', alias, 'stop'],
+      ['continue', alias, 'continue']
+    ];
+    for (const [label, selector, failureMode] of scenarios) {
+      const name = 'A10-fill-' + label;
+      const steps = [
+        go(url), { action: 'fill', selector: '#entry', value: marker, secret: true },
+        compare(alias, marker), compare(selector, 'mismatch', failureMode),
+        compare('#entry', 'other', 'continue'),
+        { action: 'captureValue', captureSource: 'input', selector: alias, saveAs: 'OBSERVED' },
+        text('output', 'different', 'continue'),
+        compare('#control', marker, 'continue'),
+        click('button'), compare(alias, 'different', 'continue'),
+        compare('#control', 'ordinary', 'continue'), compare('#control', 'public value')
+      ];
+      const run = await execute(name, url, steps);
+      const softMode = failureMode === 'continue';
+      verify(run, 'FAILED', 12, softMode ? 12 : 4, softMode ? 6 : 1);
+      const stored = await prisma.testRun.findUniqueOrThrow({
+        where: { id: run.id }, select: { error: true, stepResults: true, traceUnavailableReason: true }
+      });
+      const status = await call('get_run_status', { runId: run.id });
+      const results = await call('get_run_results', { runId: run.id });
+      const history = await api('/tests/' + run.testId + '/runs');
+      for (const payload of [run, stored, history, status, results]) {
+        assert.ok(!JSON.stringify(payload).includes(marker), 'Sensitive fill appeared in diagnostics');
+      }
+      assert.equal(status.failedSteps, run.failedSteps);
+      assert.equal(status.executedSteps, run.executedSteps);
+      for (const { stepResults } of [run, stored, results]) {
+        assert.equal(stepResults[2].status, 'passed');
+        assert.equal(stepResults[3].failureMode, failureMode ?? 'stop');
+        assert.equal(stepResults[3].continued, softMode);
+        for (const i of softMode ? [3, 4, 6, 7, 9] : [3]) {
+          assert.equal(stepResults[i].status, 'failed');
+          assert.equal(stepResults[i].actual, null);
+          assert.equal(stepResults[i].expected, '[redacted]');
+          assert.ok(stepResults[i].actualUnavailableReason);
+        }
+        if (softMode) {
+          assert.equal(stepResults[5].captured.secret, true);
+          assert.equal(stepResults[5].captured.value, undefined);
+          assert.equal(stepResults[10].actual, 'public value');
+          assert.equal(stepResults[10].expected, 'ordinary');
+          assert.equal(stepResults[11].status, 'passed');
+        }
+      }
+      await openUi('/runs/' + run.id, async ui => {
+        await ui.getByRole('button', { name: '只看失败步骤' }).waitFor();
+        const content = await ui.locator('body').innerText();
+        assert.ok(!content.includes(marker) && content.includes('[redacted]'));
+        if (softMode) assert.ok(content.includes('public value') && content.includes('ordinary'));
+      });
+      let maskedImages = 0;
+      for (const step of run.stepResults.slice(1)) {
+        const response = await fetch(new URL(step.screenshot, VITE_BACKEND_URL));
+        assert.equal(response.status, 200);
+        const png = Buffer.from(await response.arrayBuffer()).toString('base64');
+        const masked = await page.evaluate(async ({ png, areas }) => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + png;
+          await image.decode();
+          const context = document.createElement('canvas').getContext('2d');
+          context.canvas.width = image.width;
+          context.canvas.height = image.height;
+          context.drawImage(image, 0, 0);
+          return areas.map(({ x, y, width, height }) => {
+            const pixels = context.getImageData(x + 2, y + 2, width - 4, height - 4).data;
+            for (let i = 0; i < pixels.length; i += 4) {
+              if (pixels[i] !== 255 || pixels[i + 1] !== 0 || pixels[i + 2] !== 255) return false;
+            }
+            return true;
+          });
+        }, { png, areas });
+        assert.deepEqual(masked, [true, true, true, false], 'Mask mismatch at step ' + (step.index + 1));
+        maskedImages++;
+      }
+      await evidence(name, run, { maskedImages, verifiedChannels: ['storage', 'API', 'UI', 'MCP', 'PNG'] });
+    }
+  } finally {
+    await browser.close();
+    await prisma.$disconnect();
+  }
+}
+
 for (const name of cases) {
   const url = `${fixture}/?sample=${name}`;
+  if (name === 'A10-fill') await withMcp(verifySensitiveFills);
   if (name === 'A01' || name === 'A02') {
     await observeFixture(url);
     const run = await execute(name, url, sampleSteps(url, name === 'A02' ? 'continue' : undefined));
@@ -372,7 +487,7 @@ for (const name of cases) {
     await writeFile(`${output}/A09.json`, JSON.stringify({ url: `${FRONTEND_URL}${path}`, suiteRunId, status: result.status, children: result.testRuns.map(({ id, status, executedSteps, failedSteps }) => ({ id, status, executedSteps, failedSteps })) }, null, 2));
   });
   if (name === 'A10') await withMcp(async call => {
-    const historical = JSON.parse(await readFile(`${output}/A01.json`, 'utf8'));
+    const historical = JSON.parse(await readFile('.soft-assert-local/A01.json', 'utf8'));
     const multiple = JSON.parse(await readFile(`${output}/A02.json`, 'utf8'));
     const secret = await execute('A10-sensitive', url, [go(`${url}&sig=synthetic-signed-marker`), fast('assertValue', { selector: '#password', expected: 'sensitive-expected-marker' }), fast('assertURL', { expected: 'never-match' }), clean]);
     verify(secret, 'FAILED', 4, 4, 2);
@@ -411,6 +526,7 @@ for (const name of cases) {
     const outsiderPassword = randomUUID();
     await api(`/projects/${outsiderProject.id}/members`, { method: 'POST', body: { email: outsiderEmail, password: outsiderPassword, role: 'VIEWER' } });
     const outsider = await request('/auth/login', { method: 'POST', body: { email: outsiderEmail, password: outsiderPassword } });
+    assert.equal((await fetch(`${VITE_BACKEND_URL}/runs/${secret.id}`)).status, 401);
     assert.equal((await fetch(`${VITE_BACKEND_URL}/runs/${secret.id}`, { headers: { Authorization: `Bearer ${outsider.token}` } })).status, 403);
     await evidence('A10-sensitive', secret, { outsiderRunAccessStatus: 403, legacyRunId: historical.id, multiFailureRunId: multiple.id, uiEvidence: ['A10-historical.png', 'A10-failure-filter.png'] });
   });

@@ -10,7 +10,7 @@ import { isSecretVariableName } from '../utils/variable-context';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { parseByteRange, resolveArtifactPath } from '../services/artifact-path';
 import { runStepProgress } from '../services/run-step-progress';
-import { redactBrowserEvidence } from '../services/browser-assertion';
+import { legacySensitiveFillIndex, redactBrowserEvidence, withholdLegacyEvidence } from '../services/browser-assertion';
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
@@ -61,12 +61,14 @@ export async function runRoutes(fastify: FastifyInstance) {
       if (!ticket.runId) return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
       const run = await prisma.testRun.findUnique({
         where: { id: ticket.runId },
-        select: { tracePath: true, screenshots: true, test: { select: { projectId: true } } }
+        select: { tracePath: true, screenshots: true, stepResults: ticket.kind === 'screenshot', test: { select: { projectId: true } } }
       });
       if (!run || run.test.projectId !== ticket.projectId) return reply.status(404).send({ error: 'Artifact not found.' });
       if (ticket.kind === 'trace') filename = run.tracePath ?? undefined;
       else if (Number.isInteger(ticket.index) && ticket.index! >= 0 && Array.isArray(run.screenshots)) {
         const value = run.screenshots[ticket.index!];
+        const allowed = legacyScreenshotAllowlist(run.stepResults);
+        if (allowed && !allowed.has(value)) return reply.status(403).send({ error: 'Sensitive historical screenshot was withheld.' });
         filename = typeof value === 'string' ? value : undefined;
       }
     }
@@ -111,6 +113,11 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
     return reply.send(artifact.stream(start, end));
   });
+
+  function legacyScreenshotAllowlist(results: unknown, first = legacySensitiveFillIndex(results)) {
+    if (first < 0 || !Array.isArray(results)) return undefined;
+    return new Set(results.slice(0, first).map(step => step?.screenshot));
+  }
 
   function maskSecretVariables(value: unknown) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
@@ -392,9 +399,12 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
     const { variablesSnapshot: _variablesSnapshot, tracePath: _tracePath, artifacts, ...publicRun } = run;
     const stored = new Set(artifacts.map(item => item.filename));
+    const protectedFrom = legacySensitiveFillIndex(run.stepResults);
+    const allowed = legacyScreenshotAllowlist(run.stepResults, protectedFrom);
     const screenshotNames = Array.isArray(run.screenshots) ? run.screenshots : [];
     const screenshotUrls = await Promise.all(screenshotNames.map(async (filename, index) => {
       if (typeof filename !== 'string') return '';
+      if (allowed && !allowed.has(filename)) return '';
       try {
         if (!stored.has(filename)) await resolveArtifactPath(screenshotsDir, filename);
       } catch {
@@ -402,9 +412,10 @@ export async function runRoutes(fastify: FastifyInstance) {
       }
       return issueArtifactUrl({ userId, projectId: run.test.project.id, kind: 'screenshot', runId: run.id, index });
     }));
-    const stepResults = Array.isArray(run.stepResults) ? run.stepResults.map((stepResult) => {
+    const stepResults = Array.isArray(run.stepResults) ? run.stepResults.map((stepResult, index) => {
       if (!stepResult || typeof stepResult !== 'object' || Array.isArray(stepResult)) return stepResult;
       const result = stepResult as Record<string, unknown>;
+      if (protectedFrom >= 0 && index >= protectedFrom) return withholdLegacyEvidence(result);
       const screenshotIndex = screenshotNames.findIndex((name) => name === result.screenshot);
       return {
         ...result,
@@ -418,6 +429,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     const screenshotIndices = screenshotUrls.flatMap((url, index) => url ? [index] : []);
     return {
       ...publicRun,
+      ...(protectedFrom >= 0 && run.error ? { error: 'Sensitive historical diagnostics were withheld.' } : {}),
       ...runStepProgress(run),
       test: {
         ...run.test,
