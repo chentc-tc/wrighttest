@@ -210,6 +210,9 @@ async function verifySensitiveFills(call) {
       const run = await execute(name, url, steps);
       const softMode = failureMode === 'continue';
       verify(run, 'FAILED', 12, softMode ? 12 : 4, softMode ? 6 : 1);
+      assert.equal(run.trace.available, false);
+      assert.match(run.trace.reason, /sensitive input/);
+      assert.equal(await prisma.runArtifact.count({ where: { runId: run.id, filename: run.id + '.zip' } }), 0);
       const stored = await prisma.testRun.findUniqueOrThrow({
         where: { id: run.id }, select: { error: true, stepResults: true, traceUnavailableReason: true }
       });

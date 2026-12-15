@@ -337,6 +337,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
   let initialPage: Page | undefined;
   let resultPage: Page | undefined;
   let traceStarted = false;
+  let discardTrace = false;
   let tracePath: string | null = null;
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
@@ -467,6 +468,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       const failureMode = assertion ? (!isAuthRefresh && rawStep.failureMode === 'continue' ? 'continue' : 'stop') : undefined;
       let mismatch: BrowserAssertionMismatch | undefined;
       let sensitiveFill = rawStep.action === 'fill' && isSensitiveAssertion(rawStep);
+      discardTrace ||= sensitiveFill;
       currentStep = index + 1;
       const stepStartedAt = Date.now();
       let stepError: Error | null = null;
@@ -632,10 +634,12 @@ async function runTest(job: Job<TestJobData>, token?: string) {
           }
           case 'fill':
             sensitiveFill ||= isSensitiveAssertion(step) || variableContext.redact(step.value!) !== step.value;
+            discardTrace ||= sensitiveFill;
             if (sensitiveFill) variableContext.rememberSensitiveInput(step.value!);
             await runSingleTargetAction(page, index, 'fill', step, async locator => {
               if (!sensitiveFill && await isSensitiveTarget(locator, sensitiveFills)) {
                 sensitiveFill = true;
+                discardTrace = true;
                 variableContext.rememberSensitiveInput(step.value!);
               }
               if (sensitiveFill) sensitiveFills.add(locator);
@@ -779,7 +783,11 @@ async function runTest(job: Job<TestJobData>, token?: string) {
     await Promise.all([...databaseSessions.values()].map(({ session }) => session.close().catch(() => {
       console.warn('[Worker] Failed to close a database session after the run.');
     })));
-    if (context && traceStarted) {
+    if (context && traceStarted && discardTrace) {
+      // Trace snapshots and fill parameters cannot be masked like screenshots.
+      await context.tracing.stop().catch(() => undefined);
+      traceUnavailableReason = 'Trace discarded because the run included sensitive input.';
+    } else if (context && traceStarted) {
       const traceName = `${testRunId}.zip`;
       const tracing = context.tracing;
       try {

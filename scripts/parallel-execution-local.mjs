@@ -115,8 +115,19 @@ async function runAcceptance() {
     await page.locator('#marker').fill('preview');
     await page.locator('#set').click();
     await page.waitForFunction(() => document.querySelector('#value').textContent === 'preview');
+    if (process.argv.includes('--boundaries')) {
+      await page.fill('#marker', 'handoff');
+      await page.click('#set');
+      await page.waitForFunction(() => document.querySelector('#value').textContent === 'handoff');
+    }
     await page.locator('#clear').click();
     await page.locator('#clean').waitFor({ state: 'visible' });
+    if (process.argv.includes('--boundaries')) {
+      for (const label of ['accountA', 'accountB']) {
+        await page.goto(base + '/fixture-login/' + label);
+        assert.equal(await page.locator('#account').innerText(), label);
+      }
+    }
   } finally {
     await coldBrowser.close();
   }
@@ -182,6 +193,63 @@ async function runAcceptance() {
     ['parallel-four', [0, 1, 2, 3], 4, 'OFF']
   ];
   try {
+    if (process.argv.includes('--joint')) {
+      checks.pop();
+      const indexes = [0, 1, 0];
+      const config = await suite('A1 B A2', indexes, 1, 'OFF');
+      report.suiteId = config.id;
+      for (const [i, check] of checks.entries()) {
+        check.steps.splice(2, 0,
+          { action: 'assertVisible', selector: '#clean' },
+          { action: 'assertCount', selector: '#value:not(:empty)', expected: '0' },
+          { action: 'assertText', selector: '#account', expected: 'anonymous' });
+        await call('/tests/' + check.id, 'PATCH', { steps: check.steps });
+      }
+      for (const mode of ['off', 'joint']) {
+        if (mode === 'joint') {
+          const steps = checks[0].steps.slice();
+          steps.splice(8, 0, ...['first', 'second'].map(expected => ({
+            action: 'assertText', selector: '#value', expected, options: { timeout: 350 }, failureMode: 'continue'
+          })), { action: 'assertText', selector: '#value', expected: '{{MARKER}}' });
+          await call('/tests/' + checks[0].id, 'PATCH', { steps });
+          await call('/suites/' + config.id, 'PATCH', { executionConfig: {
+            optimization: { ...config.executionConfig.optimization, maxConcurrency: 2, reuse: 'PAGE' }
+          } });
+        }
+        const offset = (await events()).length;
+        const started = Date.now();
+        const result = await terminal((await start(config.id)).suiteRunId);
+        const elapsed = Date.now() - started;
+        const writes = (await events()).slice(offset).filter(e => records.includes(e.id));
+        const runs = await Promise.all(result.testRuns.map(r => getRun(r.id)));
+        const ready = await Promise.all(records.slice(0, 2).map(id => fetch(base + '/ready/' + id).then(r => r.json())));
+        report.modes[mode] = { result, writes, elapsed, runs, ready };
+        await save();
+        console.log(mode, result.id, elapsed, runs.map(r => [r.id, r.status, r.executionMetrics.actualReuse, r.error]));
+        assert.equal(writes.length, 6);
+        assert(writes.every(e => !e.overlap && e.end));
+        for (const i of [0, 1, 2]) {
+          assert.deepEqual(writes.filter(e => e.marker === markers[i]).map(e => [e.id, e.action]),
+            ['set', 'clear'].map(action => [records[indexes[i]], action]));
+        }
+        assert(ready.every(r => r.clean));
+        const joint = mode === 'joint';
+        const status = joint ? 'FAILED' : 'PASSED';
+        assert.equal(result.status, status);
+        assert.deepEqual(runs.map(r => r.status), [status, 'PASSED', 'PASSED']);
+        assert.equal(result.concurrency.peak, joint ? 2 : 1);
+        assert.equal(writes.some(a => writes.some(b => a.id !== b.id && a.start < b.end && b.start < a.end)), joint);
+        assert(runs.every(r => r.executionMetrics.cleanup === 'verified' && r.stepResults.length === r.totalSteps));
+        if (joint) {
+          assert.equal(result.testRuns[0].failedSteps, 2);
+          assert.deepEqual(runs[0].stepResults.filter(s => s.status === 'failed').map(s => [s.index,s.continued]), [[8,true],[9,true]]);
+          assert.equal(runs[2].executionMetrics.actualReuse, 'PAGE');
+          assert.equal(runs[2].executionMetrics.pagesCreated, 0);
+          assert(writes.filter(e => e.marker === markers[0]).at(-1).end <= writes.find(e => e.marker === markers[2]).start);
+        }
+      }
+      return;
+    }
     if (process.argv.includes('--crash')) {
       assert.equal(process.platform, 'win32', 'The process-specific browser fault probe uses Windows Process IDs.');
       await setMode(records[0], 'slow');
@@ -240,7 +308,8 @@ async function runAcceptance() {
         }
       }
       report.cases.crossWorker.traces = traces;
-
+    }
+    if (process.argv.includes('--advanced') || process.argv.includes('--boundaries')) {
       const dependency = await suite('Sequential handoff', [0, 0, 1, 1], 4, 'OFF', undefined, 'SEQUENTIAL', [{
         sourceTestId: checks[0].id, outputVariable: 'WRITTEN_VALUE', targetTestId: checks[1].id,
         targetVariable: 'PREVIOUS_MARKER', required: true, expectedType: 'string'
@@ -287,9 +356,12 @@ async function runAcceptance() {
       assert.equal(report.cases.expired.status, 'FAILED');
       assert.equal((await events()).length, beforeExpiry);
       await setMode(records[0], 'normal');
-      return;
+      if (!process.argv.includes('--boundaries')) return;
+      await call(`/tests/${checks[0].id}`, 'PATCH', {
+        useProjectAuthentication: false, resourceGuard: checks[0].resourceGuard, steps: checks[0].steps
+      });
     }
-    for (const [name, indexes, cap, reuse] of benchmark) {
+    for (const [name, indexes, cap, reuse] of process.argv.includes('--boundaries') ? [] : benchmark) {
       const config = await suite(name, indexes, cap, reuse);
       report.modes[name] = [];
       for (let round = 0; round < 3; round++) {
