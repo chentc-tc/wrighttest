@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isBrowserAssertion } from '../types/step';
 import { GENERATORS, validateGeneratorOptions } from '../services/test-data-generators';
 
 const TEST_DATA_CASE_LIMIT = 100;
@@ -146,6 +147,7 @@ export const StepSchema = z.object({
     'captureValue'
     ,'httpRequest'
   ]),
+  failureMode: z.enum(['stop', 'continue']).optional(),
   generator: z.enum(GENERATORS).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
   saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -187,6 +189,9 @@ export const StepSchema = z.object({
     })
     .optional()
 }).superRefine((step, ctx) => {
+  if (step.failureMode === 'continue' && !isBrowserAssertion(step.action)) {
+    ctx.addIssue({ code: 'custom', message: 'Only browser assertions can continue on failure', path: ['failureMode'] });
+  }
   if (step.action === 'generateData') {
     if (!step.generator) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Generator is required', path: ['generator'] });
     if (!step.saveAs) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Runtime variable name is required', path: ['saveAs'] });

@@ -249,8 +249,7 @@ test('run results mask explicitly secret captured values and preserve non-secret
   assert.doesNotMatch(text, /private-session-value/);
   assert.match(text, /"SESSION_VALUE"/);
   assert.match(text, /"secret":true/);
-  assert.match(text, /captured-shot/);
-  assert.match(text, /captured-trace/);
+  assert.doesNotMatch(text, /captured-shot|captured-trace/);
   assert.match(text, /artifacts\/screenshot\/0/);
   assert.match(text, /artifacts\/viewer/);
   assert.match(text, /"available":true/);
@@ -271,9 +270,8 @@ test('run results expose only scoped artifact links and never filesystem artifac
   }));
   const response = await client.callTool({ name: 'get_run_results', arguments: { runId: 'run-artifact' } });
   const text = firstText(response);
-  assert.match(text, /scoped-short-ticket/);
+  assert.doesNotMatch(text, /scoped-short-ticket|scoped-trace-ticket/);
   assert.match(text, /artifacts\/screenshot\/3/);
-  assert.match(text, /scoped-trace-ticket/);
   assert.doesNotMatch(text, /private-run\.zip|\/srv\/wrighttest/);
   await client.close();
   await server.close();

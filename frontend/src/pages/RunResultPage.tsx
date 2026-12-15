@@ -115,15 +115,10 @@ function formatRelativeTime(value: string | null | undefined, t: (key: string, o
   return t('time.daysAgo', { count: Math.round(abs / day) });
 }
 
-function extractCompactStepTarget(step: { selector?: string; value?: string; expected?: string }) {
-  return step.selector ?? step.value ?? step.expected ?? '—';
-}
-
 function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[] {
-  if (run.stepResults?.length) {
-    return run.stepResults.map((stepResult, index) => ({
-      key: index + 1,
-      step: index + 1,
+  return (run.stepResults ?? []).map((stepResult) => ({
+      key: stepResult.index + 1,
+      step: stepResult.index + 1,
       action: humanizeAction(stepResult.action, t),
       target: stepResult.http ? `${stepResult.http.method} ${safeHttpUrl(stepResult.http.url)}` : stepResult.target || '—',
       status: stepResult.status,
@@ -135,27 +130,7 @@ function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[
       http: stepResult.http,
       generated: stepResult.generated,
       captured: stepResult.captured,
-      stepDefinition: run.test?.steps?.[stepResult.index]
-    }));
-  }
-
-  const fallbackSteps = run.test?.steps ?? [];
-  const failedIndex = (run.currentStep ?? 0) > 0 ? run.currentStep ?? 0 : null;
-  return fallbackSteps.map((step, index) => ({
-    key: index + 1,
-    step: index + 1,
-    action: humanizeAction(step.action, t),
-    target: extractCompactStepTarget(step),
-    status:
-      run.status === 'FAILED' && failedIndex === index + 1
-        ? 'failed'
-        : index + 1 < (run.currentStep ?? 0)
-          ? 'passed'
-          : 'pending',
-    durationMs: null,
-    screenshot: run.screenshots[index],
-    error: undefined,
-    stepDefinition: fallbackSteps[index]
+      stepDefinition: stepResult.failureMode ? undefined : run.test?.steps?.[stepResult.index]
   }));
 }
 
@@ -205,6 +180,7 @@ export default function RunResultPage() {
   const [rerunning, setRerunning] = useState(false);
   const [expandedStepKeys, setExpandedStepKeys] = useState<number[]>([]);
   const [expandedMobileStep, setExpandedMobileStep] = useState<number | null>(null);
+  const [onlyFailures, setOnlyFailures] = useState(false);
   const [focusedFailedStep, setFocusedFailedStep] = useState<number | null>(null);
 
   useEffect(() => {
@@ -258,9 +234,9 @@ export default function RunResultPage() {
   }, [run?.test?.project, setShellProject]);
 
   const isActive = run?.status === 'PENDING' || run?.status === 'RUNNING';
-  const totalSteps = run?.totalSteps ?? run?.screenshots.length ?? run?.stepResults?.length ?? 0;
-  const currentStep = run?.currentStep ?? (run?.screenshots.length ?? 0);
-  const progressPercent = totalSteps > 0 ? Math.min(100, Math.round((currentStep / totalSteps) * 100)) : 0;
+  const totalSteps = run?.totalSteps ?? 0;
+  const executedSteps = run?.executedSteps;
+  const progressPercent = run?.progressPercent;
   const trace = run?.trace;
   const traceAvailable = Boolean(trace?.available);
   const traceDownloadUrl = run && traceAvailable && trace?.downloadUrl ? runArtifactPath(run.id, 'download') : undefined;
@@ -272,6 +248,8 @@ export default function RunResultPage() {
   };
 
   const stepRows = useMemo(() => (run ? buildStepRows(run, t) : []), [run, t]);
+  const visibleRows = onlyFailures ? stepRows.filter(step => step.status === 'failed') : stepRows;
+  const failures = run?.stepResults?.filter(step => step.status === 'failed') ?? [];
   const variableRows = useMemo(() => {
     if (!run) return [];
     const rows: Array<{ key: string; name: string; source: string; type: string; step?: number; secret: boolean; value?: string }> = [];
@@ -327,22 +305,17 @@ export default function RunResultPage() {
     return run.stepResults?.find((stepResult) => stepResult.index + 1 === failedStepIndex) ?? null;
   }, [run, failedStepIndex]);
 
-  const failedTestStep = useMemo(() => {
-    if (!run?.test?.steps || !failedStepIndex) return null;
-    return run.test.steps[failedStepIndex - 1] ?? null;
-  }, [run, failedStepIndex]);
-
   const failureError = run?.error || failedStep?.error || undefined;
   const failureSummary = useMemo(() => parseFailureSummary(failureError), [failureError]);
   const failedStepTotal = run?.stepResults?.filter((stepResult) => stepResult.status === 'failed').length ?? (run?.status === 'FAILED' ? 1 : 0);
 
-  const focusFailedStep = () => {
-    if (!failedStepIndex) return;
-    setFocusedFailedStep(failedStepIndex);
-    setExpandedStepKeys((current) => current.includes(failedStepIndex) ? current : [...current, failedStepIndex]);
-    setExpandedMobileStep(failedStepIndex);
+  const focusFailedStep = (step: number) => {
+    setFocusedFailedStep(step);
+    setExpandedStepKeys((current) => current.includes(step) ? current : [...current, step]);
+    setExpandedMobileStep(step);
     window.requestAnimationFrame(() => {
-      const target = document.querySelector<HTMLElement>(`[data-run-step="${failedStepIndex}"], tr[data-row-key="${failedStepIndex}"]`);
+      const targets = document.querySelectorAll<HTMLElement>(`[data-run-step="${step}"], tr[data-row-key="${step}"]`);
+      const target = [...targets].find(item => item.getClientRects().length > 0);
       target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   };
@@ -468,8 +441,8 @@ export default function RunResultPage() {
                 <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
                   <Text type="secondary">{t('runResult.progress')}</Text>
                   <div style={{ marginTop: 10 }}>
-                    <Text strong>{totalSteps > 0 ? t('runResult.stepProgress', { current: currentStep, total: totalSteps }) : '—'}</Text>
-                    <Progress percent={progressPercent} size="small" status={run?.status === 'FAILED' ? 'exception' : 'active'} />
+                    <Text strong>{executedSteps !== undefined && totalSteps > 0 ? t('runResult.stepProgress', { current: executedSteps, total: totalSteps }) : t('runResult.notRecorded')}</Text>
+                    {progressPercent !== undefined && <Progress percent={progressPercent} size="small" status={run?.status === 'FAILED' ? 'exception' : 'active'} />}
                   </div>
                 </Card>
               </Col>
@@ -538,7 +511,7 @@ export default function RunResultPage() {
             </Card>
           </Col>}
 
-          {run?.status === 'FAILED' && (
+          {run?.status === 'FAILED' && failures.length === 0 && (
             <Col span={24}>
               <Card
                 title={t('runResult.failureSummary')}
@@ -571,11 +544,11 @@ export default function RunResultPage() {
                 <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                   <Title level={4} style={{ margin: 0 }}>
                     {t('runResult.failedAtStep', { step: failedStepIndex ?? run.currentStep ?? '—' })} —{' '}
-                    {humanizeAction(failedStep?.action ?? failedTestStep?.action ?? 'step', t)}
+                    {failedStep && humanizeAction(failedStep.action, t)}
                   </Title>
                   {failedStepIndex && <Space wrap align="center">
                     <Text type="secondary" className="wt-run-breakable">{failureSummary?.summary ?? t('runResult.checkFailed')}</Text>
-                    <Button type="primary" onClick={focusFailedStep}>{t('runResult.viewFailedStep')}</Button>
+                    {failedStep && <Button type="primary" onClick={() => focusFailedStep(failedStepIndex)}>{t('runResult.viewFailedStep')}</Button>}
                     {failedStepTotal > 1 && <Text type="secondary">{t('runResult.otherFailures', { count: failedStepTotal - 1 })}</Text>}
                   </Space>}
                   <Row gutter={[16, 16]}>
@@ -630,11 +603,50 @@ export default function RunResultPage() {
             </Col>
           )}
 
+          {run && <Col span={24}>
+            <Card size="small" title={t('runResult.executionStats')}>
+              <Space size="large" wrap>
+                {([
+                  ['total', run.totalSteps], ['executed', run.executedSteps], ['passed', run.passedSteps],
+                  ['failed', run.failedSteps], ['unexecuted', run.unexecutedSteps]
+                ] as const).map(([label, count]) => <Text key={label}>{t(`runResult.count.${label}`)} <Text strong>{count ?? t('runResult.notRecorded')}</Text></Text>)}
+                {run.firstUnexecutedStep !== undefined && <Text type="warning">{t('runResult.firstUnexecuted', { step: run.firstUnexecutedStep })}</Text>}
+              </Space>
+            </Card>
+          </Col>}
+
+          {failures.length > 0 && <Col span={24}>
+            <Card title={t('runResult.failureSummary')} extra={run?.status === 'FAILED' && <Button onClick={() => void handleRerun()} loading={rerunning}>{t('dashboard.rerun')}</Button>}>
+              <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                {run?.error && !failures.some(step => step.error === run.error) && <Alert type="error" message={run.error} />}
+                {failures.map(step => {
+                  const stepNumber = step.index + 1;
+                  const source = screenshotLink(step.screenshot);
+                  return <Card key={step.index} size="small" title={`${t('runResult.stepNumber', { number: stepNumber })} · ${humanizeAction(step.action, t)}`}>
+                    <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
+                      { key: 'mode', label: t('step.failureMode'), children: step.failureMode ? t(step.failureMode === 'continue' ? 'step.continueOnFailure' : 'step.stopOnFailure') : t('runResult.notRecorded') },
+                      { key: 'expected', label: t('runResult.expected'), children: step.expected == null ? t('runResult.notRecorded') : String(step.expected) },
+                      { key: 'actual', label: t('runResult.received'), children: step.actual == null ? step.actualUnavailableReason ?? t('runResult.notRecorded') : String(step.actual) },
+                      { key: 'duration', label: t('common.duration'), children: formatDuration(step.durationMs) },
+                      { key: 'continued', label: t('runResult.nextStep'), children: step.continued === undefined ? t('runResult.notRecorded') : t(step.continued ? 'runResult.entered' : isActive && step.index + 1 === executedSteps && step.failureMode === 'continue' ? 'status.pending' : 'runResult.unentered') },
+                      { key: 'error', label: t('runResult.error'), children: step.error ?? t('runResult.notRecorded') }
+                    ]} />
+                    <Space wrap>
+                      <Button onClick={() => focusFailedStep(stepNumber)}>{t('runResult.viewFailedStep')}</Button>
+                      {source && <Button href={source} target="_blank" rel="noreferrer">{t('runResult.viewFailedScreenshot')}</Button>}
+                    </Space>
+                    {step.screenshotError && <Alert type="warning" message={step.screenshotError} />}
+                  </Card>;
+                })}
+              </Space>
+            </Card>
+          </Col>}
+
           <Col span={24}>
             <Card
               title={t('runResult.stepResults')}
               style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
-              extra={totalSteps > 0 ? <Text type="secondary">{t('runResult.stepCount', { count: totalSteps })}</Text> : null}
+              extra={failures.length > 0 ? <Button aria-pressed={onlyFailures} onClick={() => setOnlyFailures(current => !current)}>{t(onlyFailures ? 'runResult.allSteps' : 'runResult.failedOnly')}</Button> : totalSteps > 0 ? t('runResult.stepCount', { count: totalSteps }) : null}
             >
               {!run ? (
                 <Skeleton active />
@@ -643,23 +655,10 @@ export default function RunResultPage() {
               ) : (
                 <>
                 <div className="wt-run-step-mobile-cards">
-                  {(run.stepResults ?? stepRows.map((row) => ({
-                    index: row.step - 1,
-                    action: (run.test?.steps?.[row.step - 1]?.action ?? 'goto') as StepAction,
-                    target: row.target,
-                    status: row.status as 'passed' | 'failed' | 'pending',
-                    durationMs: row.durationMs ?? 0,
-                    screenshot: row.screenshot,
-                    screenshotError: row.screenshotError,
-                    error: row.error,
-                    generated: undefined,
-                    captured: undefined,
-                    database: undefined,
-                    http: undefined
-                  }))).map((result) => {
+                  {(run.stepResults ?? []).filter(result => !onlyFailures || result.status === 'failed').map((result) => {
                     const row = stepRows.find((item) => item.step === result.index + 1);
                     const stepNumber = result.index + 1;
-                    const stepDefinition = run.test?.steps?.[result.index];
+                    const stepDefinition = row?.stepDefinition;
                     const statusLabel = result.status === 'passed' ? t('common.passed') : result.status === 'failed' ? t('common.failed') : t('status.pending');
                     return <RunStepResultCard
                       key={stepNumber}
@@ -678,7 +677,7 @@ export default function RunResultPage() {
                 </div>
                 <div className="wt-run-desktop-table">
                 <Table
-                  dataSource={stepRows}
+                  dataSource={visibleRows}
                   rowKey="key"
                   size="small"
                   pagination={false}

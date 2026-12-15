@@ -71,6 +71,17 @@ async function start() {
   validateRuntimeConfiguration();
   const fastify = Fastify({
     logger: {
+      serializers: {
+        req(request) {
+          return {
+            method: request.method,
+            url: request.url.split('?')[0],
+            host: request.host,
+            remoteAddress: request.ip,
+            remotePort: request.socket.remotePort
+          };
+        }
+      },
       redact: {
         paths: ['req.headers.authorization', 'req.headers.cookie'],
         censor: '[REDACTED]'
@@ -209,7 +220,7 @@ async function start() {
     return { status: 'ok', db: 'connected' };
   });
 
-  const host = process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0';
+  const host = process.env.BACKEND_HOST?.trim() || (process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0');
   await fastify.listen({ port, host });
 }
 

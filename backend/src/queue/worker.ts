@@ -3,14 +3,14 @@ import '../setup-playwright-env';
 import { Worker, Job } from 'bullmq';
 import type { Prisma } from '@prisma/client';
 import type { Page } from 'playwright';
-import { expect } from '@playwright/test';
 import path from 'node:path';
 import { saveScreenshot, saveFile, withTraceDirectory } from '../services/run-artifacts';
 import prisma from '../prisma';
 import redis from '../redis';
 import { testQueuePrefix, type TestJobData } from './queue';
 import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from './batch-sequencer';
-import type { Step } from '../types/step';
+import { isBrowserAssertion, type FailureMode, type Step } from '../types/step';
+import { BrowserAssertionMismatch, isSensitiveAssertion, redactBrowserEvidence, runBrowserAssertion, SENSITIVE_BROWSER_FIELDS } from '../services/browser-assertion';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { isKnownDevice, resolveDeviceConfig } from '../utils/devices';
 import { resolveLocator } from '../utils/locator';
@@ -40,10 +40,6 @@ import {
   type TargetAction,
   waitForUniqueSelector
 } from '../utils/selector-helpers';
-
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function getStepTarget(step: Step) {
   if (step.action === 'generateData') return step.saveAs ? `{{${step.saveAs}}}` : '';
@@ -186,6 +182,11 @@ type RunStepResult = {
   durationMs: number;
   screenshot?: string | null;
   screenshotError?: string;
+  failureMode?: FailureMode;
+  expected?: string | number | boolean;
+  actual?: string | number | boolean | null;
+  actualUnavailableReason?: string;
+  continued?: boolean;
   error?: string | null;
   database?: SqlExecutionSummary;
   http?: HttpExecutionSummary;
@@ -249,7 +250,34 @@ async function runTest(job: Job<TestJobData>) {
   let tracePath: string | null = null;
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
-  const errorMessage = (error: unknown) => variableContext.redact(error instanceof Error ? error.message : String(error));
+  let firstSoftFailure: Error | null = null;
+  let interruption: Error | null = null;
+  let executionPage: Page | undefined;
+  let authFailure: Error | null = null;
+  const configuredTimeout = Number(process.env.BROWSER_RUN_TIMEOUT_MS);
+  const timeoutMs = Number.isSafeInteger(configuredTimeout) && configuredTimeout > 0 && configuredTimeout <= 2_147_483_647
+    ? configuredTimeout : 10 * 60_000;
+  const hasBrowserSteps = steps.some(step => !['executeSql', 'assertDatabaseResult', 'generateData', 'httpRequest'].includes(step.action));
+  const deadline = hasBrowserSteps ? startedAt + timeoutMs : Infinity;
+  const interrupt = (message: string) => {
+    if (interruption) return;
+    interruption = new Error(message);
+    void executionPage?.close().catch(() => undefined);
+  };
+  const timeoutMessage = 'Browser run exceeded its global timeout.';
+  const checkCancellation = async () => {
+    if (!runSnapshot.suiteRunId || interruption) return;
+    const suite = await prisma.suiteRun.findUnique({ where: { id: runSnapshot.suiteRunId }, select: { status: true } });
+    if (suite?.status === 'CANCELLED') interrupt('Browser run cancelled by project user.');
+  };
+  let cancellationCheck: Promise<void> | undefined;
+  const ensureActive = () => {
+    if (Date.now() >= deadline) interrupt(timeoutMessage);
+    if (interruption) throw interruption;
+    if (authFailure) throw authFailure;
+  };
+  const serializedSteps = () => JSON.parse(JSON.stringify(stepResults)) as Prisma.InputJsonValue;
+  const errorMessage = (error: unknown) => redactBrowserEvidence(error instanceof Error ? error.message : String(error), variableContext);
   const databaseSessions = new Map<string, { session: SqlSession; name: string; accessMode: 'READ_ONLY' | 'READ_WRITE' }>();
 
   console.log(`[Worker] Using ${getBrowserName()} for test run ${testRunId}`);
@@ -259,10 +287,18 @@ async function runTest(job: Job<TestJobData>) {
     data: {
       status: 'RUNNING',
       totalSteps: steps.length,
-      currentStep: 0
+      currentStep: 0,
+      screenshots: [],
+      stepResults: []
     }
   });
 
+  const timer = hasBrowserSteps ? setTimeout(() => interrupt(timeoutMessage), Math.max(0, deadline - Date.now())) : undefined;
+  const poll = runSnapshot.suiteRunId ? setInterval(() => {
+    cancellationCheck ??= checkCancellation().catch(() => {
+      interrupt('Could not check whether the Suite Run was cancelled.');
+    }).finally(() => { cancellationCheck = undefined; });
+  }, 250) : undefined;
   try {
     let variables: ConstructorParameters<typeof VariableContext>[0] = {
       testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>
@@ -304,10 +340,31 @@ async function runTest(job: Job<TestJobData>) {
     }
 
     let page: Page = await newProjectPage(context, siteHeaders);
-    initialPage = page;
+    const sensitiveFills = new Set<string>();
+    initialPage = executionPage = page;
+    const watchPage = (target: Page) => target.on('crash', () => {
+      if (target === executionPage) interrupt('Browser page crashed.');
+    });
+    watchPage(page);
+    context.on('page', watchPage);
+    context.on('response', (response) => {
+      if (![401, 403].includes(response.status()) || !response.request().isNavigationRequest()) return;
+      try {
+        const frame = response.frame();
+        if (frame === frame.page().mainFrame()) authFailure ??= new Error(`Main document was denied access (HTTP ${response.status()}).`);
+      } catch {
+        // Navigation responses can arrive before Playwright has created their frame.
+      }
+    });
 
     for (const [index, rawStep] of steps.entries()) {
+      await checkCancellation();
+      ensureActive();
+      const previous = stepResults.at(-1);
       let step = rawStep;
+      const assertion = isBrowserAssertion(rawStep.action);
+      const failureMode = assertion ? (!isAuthRefresh && rawStep.failureMode === 'continue' ? 'continue' : 'stop') : undefined;
+      let mismatch: BrowserAssertionMismatch | undefined;
       currentStep = index + 1;
       const stepStartedAt = Date.now();
       let stepError: Error | null = null;
@@ -333,13 +390,18 @@ async function runTest(job: Job<TestJobData>) {
         }
       }
       try {
+        ensureActive();
+        if (previous?.status === 'failed' && previous.failureMode === 'continue') previous.continued = true;
         step = variableContext.resolveStep(rawStep, index);
         const requirementIssue = validateStepRequirements(step);
         if (requirementIssue) {
           throw new Error(requirementIssue.message);
         }
 
-        switch (step.action) {
+        const action = step.action;
+        if (isBrowserAssertion(action)) {
+          await runBrowserAssertion(page, { ...step, action }, variableContext);
+        } else switch (action) {
           case 'generateData': {
             const variableName = step.saveAs!;
             const secret = isSecretGeneratorStep(step);
@@ -435,13 +497,14 @@ async function runTest(job: Job<TestJobData>) {
                 opener.waitForEvent('popup', { timeout: step.options.timeout ?? 30_000 }),
                 runSingleTargetAction(opener, index, 'click', step)
               ]);
-              page = popup;
+              page = executionPage = popup;
             } else {
               await runSingleTargetAction(opener, index, 'click', step);
             }
             break;
           }
           case 'fill':
+            if (step.secret || variableContext.redact(step.value!) !== step.value) sensitiveFills.add(step.selector!);
             await runSingleTargetAction(page, index, 'fill', step);
             break;
           case 'press':
@@ -453,97 +516,24 @@ async function runTest(job: Job<TestJobData>) {
           case 'selectOption':
             await runSingleTargetAction(page, index, 'selectOption', step);
             break;
-          case 'assertVisible': {
-            const locator = resolveLocator(page, step.selector!);
-            const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
-            await expect(target).toBeVisible({
-              timeout: step.options?.timeout ?? 10000
-            });
-            break;
-          }
-          case 'assertHidden': {
-            const locator = resolveLocator(page, step.selector!);
-            const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
-            await expect(target).toBeHidden({
-              timeout: step.options?.timeout ?? 10000
-            });
-            break;
-          }
-          case 'assertText': {
-            const locator = resolveLocator(page, step.selector!);
-            const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
-            if (step.options?.exact) {
-              await expect(target).toHaveText(new RegExp(`^${escapeRegExp(step.expected!)}$`), {
-                timeout: step.options?.timeout ?? 10000
-              });
-            } else {
-              await expect(target).toContainText(step.expected!, {
-                timeout: step.options?.timeout ?? 10000
-              });
-            }
-            break;
-          }
-          case 'assertValue': {
-            const locator = resolveLocator(page, step.selector!);
-            const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
-            await expect(target).toHaveValue(step.expected!, {
-              timeout: step.options?.timeout ?? 10000
-            });
-            break;
-          }
-          case 'assertURL': {
-            if (step.options?.exact) {
-              await expect(page).toHaveURL(step.expected!, {
-                timeout: step.options?.timeout ?? 10000
-              });
-            } else {
-              await expect(page).toHaveURL(new RegExp(step.expected!), {
-                timeout: step.options?.timeout ?? 10000
-              });
-            }
-            break;
-          }
-          case 'assertTitle': {
-            if (step.options?.exact) {
-              await expect(page).toHaveTitle(step.expected!, {
-                timeout: step.options?.timeout ?? 10000
-              });
-            } else {
-              await expect(page).toHaveTitle(new RegExp(step.expected!), {
-                timeout: step.options?.timeout ?? 10000
-              });
-            }
-            break;
-          }
-          case 'assertChecked': {
-            const locator = resolveLocator(page, step.selector!);
-            const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
-            await expect(target).toBeChecked({
-              timeout: step.options?.timeout ?? 10000
-            });
-            break;
-          }
-          case 'assertCount': {
-            const locator = resolveLocator(page, step.selector!);
-            await expect(locator).toHaveCount(Number(step.expected!), {
-              timeout: step.options?.timeout ?? 10000
-            });
-            break;
-          }
           case 'waitForSelector':
             await runSingleTargetAction(page, index, 'waitForSelector', step);
             break;
           default:
             throw new Error(`Unsupported action: ${step.action}`);
         }
+        ensureActive();
       } catch (error) {
+        if (Date.now() >= deadline) interrupt(timeoutMessage);
+        error = interruption ?? authFailure ?? error;
+        if (error instanceof BrowserAssertionMismatch) mismatch = error;
         const message = error instanceof Error ? error.message : String(error);
         if (error instanceof Error && 'databaseSummary' in error) {
           databaseSummary = error.databaseSummary as SqlExecutionSummary;
         }
         stepError = error instanceof VariableEngineError
           ? error
-          : new Error(variableContext.redact(message));
+          : new Error(redactBrowserEvidence(message, variableContext));
       } finally {
         let screenshot: string | null = null;
         let screenshotError: string | undefined;
@@ -560,7 +550,16 @@ async function runTest(job: Job<TestJobData>) {
             screenshotPage = resultPage;
           }
           const filename = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
-          await saveScreenshot(testRunId, filename, await screenshotPage.screenshot({ fullPage: summary, timeout: 10000 }));
+          const secrets = summary ? [] : [...new Set(variableContext.getSecretValues())];
+          const mask = summary ? [] : screenshotPage.frames().flatMap(frame => [
+            frame.locator(SENSITIVE_BROWSER_FIELDS),
+            ...secrets.map(value => frame.getByText(value, { exact: value.length < 3 }))
+          ]);
+          if (!summary) for (const selector of sensitiveFills) mask.push(resolveLocator(page, selector));
+          if (!summary && isSensitiveAssertion(step)) {
+            mask.push(!step.selector ? page.locator('body') : resolveLocator(page, step.selector));
+          }
+          await saveScreenshot(testRunId, filename, await screenshotPage.screenshot({ fullPage: summary, timeout: 10_000, mask }));
           screenshots.push(filename);
           screenshot = filename;
         } catch (error) {
@@ -574,7 +573,12 @@ async function runTest(job: Job<TestJobData>) {
         stepResults.push({
           index,
           action: step.action,
-          target: getStepTarget(rawStep),
+          target: isSensitiveAssertion(rawStep) || mismatch?.expected === '[redacted]'
+            ? '[redacted]' : redactBrowserEvidence(assertion ? rawStep.selector ?? '' : getStepTarget(rawStep), variableContext),
+          ...(failureMode ? { failureMode } : {}),
+          ...(stepError ? { continued: false } : {}),
+          ...(mismatch ? { expected: mismatch.expected, actual: mismatch.actual, actualUnavailableReason: mismatch.actualUnavailableReason }
+            : assertion && stepError ? { actual: null, actualUnavailableReason: 'The assertion did not complete a comparison.' } : {}),
           status: stepError ? 'failed' : 'passed',
           durationMs,
           screenshot,
@@ -595,15 +599,21 @@ async function runTest(job: Job<TestJobData>) {
         });
       }
 
+      await prisma.testRun.update({ where: { id: testRunId }, data: { stepResults: serializedSteps(), screenshots } });
+      ensureActive();
       if (stepError) {
-        throw stepError;
+        if (!mismatch || failureMode !== 'continue') throw stepError;
+        firstSoftFailure ??= stepError;
       }
     }
 
+    await checkCancellation();
+    ensureActive();
     if (isAuthRefresh) {
       // SPA login handlers can finish after the click action itself resolves.
       await page.waitForTimeout(500);
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
+      ensureActive();
       const capturedState = await context.storageState({ indexedDB: true });
       await completeAuthRefresh({
         profileId: runSnapshot.authStateId!,
@@ -615,10 +625,12 @@ async function runTest(job: Job<TestJobData>) {
   } catch (error) {
     runError = error instanceof Error ? error : new Error(String(error));
   } finally {
+    clearTimeout(timer);
+    clearInterval(poll);
     if (initialPage && stepResults.length === 0) {
       const name = `${testRunId}_run.png`;
       try {
-        await saveScreenshot(testRunId, name, await initialPage.screenshot({ timeout: 10000 }));
+        await saveScreenshot(testRunId, name, await initialPage.screenshot({ timeout: 10000, mask: initialPage.frames().map(frame => frame.locator(SENSITIVE_BROWSER_FIELDS)) }));
         screenshots.push(name);
       } catch (error) {
         runError ??= new Error(`Could not save the run screenshot: ${errorMessage(error)}`);
@@ -639,7 +651,7 @@ async function runTest(job: Job<TestJobData>) {
       } catch (traceError) {
         traceUnavailableReason = `Could not save the trace: ${errorMessage(traceError)}`;
         tracePath = null;
-        console.error(`[Worker] Failed to save trace for ${testRunId}:`, traceError);
+        console.error(`[Worker] Failed to save trace for ${testRunId}:`, errorMessage(traceError));
       }
     } else if (context && !traceStarted) {
       traceUnavailableReason ??= 'Trace was not created because browser context failed before tracing started.';
@@ -649,13 +661,13 @@ async function runTest(job: Job<TestJobData>) {
 
     if (context) {
       await context.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close context for ${testRunId}:`, closeError);
+        console.error(`[Worker] Failed to close context for ${testRunId}:`, errorMessage(closeError));
       });
     }
 
     if (browser) {
       await browser.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close browser for ${testRunId}:`, closeError);
+        console.error(`[Worker] Failed to close browser for ${testRunId}:`, errorMessage(closeError));
       });
     }
   }
@@ -667,14 +679,14 @@ async function runTest(job: Job<TestJobData>) {
   }
 
   const completionData = {
-      status: runError ? 'FAILED' : 'PASSED',
+      status: runError || firstSoftFailure ? 'FAILED' : 'PASSED',
       finishedAt: new Date(),
       durationMs: Date.now() - startedAt,
-      currentStep: runError ? currentStep : steps.length,
+      currentStep,
       totalSteps: steps.length,
       screenshots,
-      stepResults: JSON.parse(JSON.stringify(stepResults)) as Prisma.InputJsonValue,
-      error: runError ? runError.message : null,
+      stepResults: serializedSteps(),
+      error: (runError ?? firstSoftFailure)?.message ?? null,
       tracePath,
       traceUnavailableReason
     } as const;

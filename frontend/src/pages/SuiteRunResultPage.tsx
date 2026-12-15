@@ -57,6 +57,7 @@ export default function SuiteRunResultPage() {
       <Typography.Text strong className="wt-suite-run-mobile-card__check">{item.name}</Typography.Text>
       <div className="wt-suite-run-mobile-card__details">
         <div><span>{t('suiteRun.dataCase')}</span><strong>{item.testRun?.dataCaseName ?? '—'}</strong></div>
+        {item.testRun?.executedSteps !== undefined && <div><span>{t('runResult.count.executed')}</span><strong>{item.testRun.executedSteps}/{item.testRun.totalSteps} · {t('runResult.count.failed')} {item.testRun.failedSteps}</strong></div>}
         <div><span>{t('suiteRun.duration')}</span><strong>{item.testRun?.durationMs == null ? '—' : `${(item.testRun.durationMs / 1000).toFixed(2)}s`}</strong></div>
       </div>
       {item.testRun?.id
@@ -117,6 +118,7 @@ export default function SuiteRunResultPage() {
             { title: t('suiteRun.order'), dataIndex: 'suiteOrder', width: 80, render: (value: number) => value + 1 },
             { title: t('suiteRun.check'), dataIndex: ['test', 'name'], width: 220 },
             { title: t('suiteRun.status'), dataIndex: 'status', width: 130, render: (value: string) => <StatusBadge status={value} label={t(`suiteRun.status.${value}`, value)} /> },
+            { title: t('runResult.count.executed'), render: (_: unknown, child: SuiteRun['testRuns'][number]) => child.executedSteps === undefined ? t('runResult.notRecorded') : `${child.executedSteps}/${child.totalSteps} · ${t('runResult.count.failed')} ${child.failedSteps}` },
             { title: t('suiteRun.dataCase'), dataIndex: 'dataCaseName', width: 180, render: (value: string | null) => value ?? '—' },
             { title: t('suiteRun.duration'), dataIndex: 'durationMs', width: 120, render: (value: number | null) => value === null ? '—' : `${(value / 1000).toFixed(2)}s` },
             { title: t('suiteRun.result'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => <Button onClick={() => navigate(`/runs/${row.id}`)}>{t('suiteRun.openResult')}</Button> }

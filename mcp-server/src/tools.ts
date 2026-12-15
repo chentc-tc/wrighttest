@@ -2,8 +2,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { jsonBody, redactStrings, WrightTestApi } from './api.js';
 
+const browserAssertions = new Set(['assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount']);
+
 const StepSchema = z.object({
   action: z.enum(['goto', 'click', 'fill', 'press', 'keyboardPress', 'selectOption', 'assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount', 'waitForSelector', 'executeSql', 'assertDatabaseResult', 'generateData', 'captureValue', 'httpRequest']),
+  failureMode: z.enum(['stop', 'continue']).optional().describe('Browser assertion only: continue records a mismatch and continues, with a failed final run.'),
   generator: z.enum(['username', 'email', 'password', 'uuid', 'string', 'number', 'boolean', 'date', 'timestamp', 'pattern']).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
   saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -37,7 +40,11 @@ const StepSchema = z.object({
     assertions: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
     capture: z.array(z.object({ source: z.enum(['jsonPath', 'responseHeader', 'status', 'responseTime', 'textBody']), path: z.string().max(256).optional(), headerName: z.string().max(256).optional(), saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/), secret: z.boolean().optional(), replace: z.boolean().optional() })).max(100).optional()
   }).optional(),
-  options: z.object({ exact: z.boolean().optional(), timeout: z.number().int().positive().optional(), nth: z.number().int().nonnegative().optional() }).optional()
+  options: z.object({ exact: z.boolean().optional(), timeout: z.number().int().positive().optional(), nth: z.number().int().nonnegative().optional(), followPopup: z.boolean().optional() }).optional()
+}).superRefine((step, ctx) => {
+  if (step.failureMode === 'continue' && !browserAssertions.has(step.action)) {
+    ctx.addIssue({ code: 'custom', path: ['failureMode'], message: 'Only browser assertions can continue on failure' });
+  }
 });
 
 const TestDataSchema = z.array(z.object({
@@ -87,6 +94,12 @@ type RunPayload = {
   error?: string | null;
   currentStep?: number | null;
   totalSteps?: number | null;
+  executedSteps?: number;
+  passedSteps?: number;
+  failedSteps?: number;
+  unexecutedSteps?: number;
+  progressPercent?: number;
+  firstUnexecutedStep?: number;
   screenshots?: unknown;
   screenshotIndices?: number[];
   artifactPageBase?: string;
@@ -134,13 +147,14 @@ function checkView(check: Record<string, unknown>) {
     device: check.device,
     environmentId: check.environmentId,
     useProjectAuthentication: check.useProjectAuthentication,
-    steps: check.steps,
+    steps: Array.isArray(check.steps) ? check.steps.map(step => browserAssertions.has(step?.action)
+      ? { ...step, failureMode: step.failureMode === 'continue' ? 'continue' : 'stop' } : step) : check.steps,
     createdAt: check.createdAt,
     updatedAt: check.updatedAt
   };
 }
 
-async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
+function safeRunPayload(run: RunPayload) {
   const environmentVariables = run.environment?.variables;
   const dataCaseVariables = run.dataCaseVariables;
   const secretName = /(pass(word)?|secret|token|api[_-]?key|authorization|auth[_-]?code|verification[_-]?code|otp|cookie|credential|private[_-]?key)/i;
@@ -168,6 +182,11 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
     }
   }
   const hasShortSecret = secrets.some((secret) => secret.length > 0 && secret.length < 3);
+  const browserLink = (artifact: string) => run.artifactPageBase ? new URL(artifact, run.artifactPageBase).href : undefined;
+  const images = Array.isArray(run.screenshots) ? run.screenshots.map((url, position) => ({
+    index: run.screenshotIndices?.[position] ?? position, url
+  })).filter(({ url }) => typeof url === 'string' && url.startsWith('/api/artifacts?ticket=')) : [];
+  const screenshotLinks = new Map(images.map(({ url, index }) => [url, browserLink(`screenshot/${index}`)]));
   const stepResults = rawStepResults.map((step) => {
     if (!step || typeof step !== 'object' || Array.isArray(step)) return null;
     const record = step as Record<string, unknown>;
@@ -191,6 +210,12 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
       durationMs: record.durationMs,
       error: hasShortSecret ? undefined : record.error,
       screenshotError: hasShortSecret ? undefined : record.screenshotError,
+      failureMode: record.failureMode,
+      expected: hasShortSecret && typeof record.expected === 'string' ? '[redacted]' : record.expected,
+      actual: hasShortSecret && typeof record.actual === 'string' ? null : record.actual,
+      actualUnavailableReason: hasShortSecret && typeof record.actual === 'string' ? 'Sensitive assertion evidence was withheld.' : record.actualUnavailableReason,
+      continued: record.continued,
+      screenshotOpenUrl: screenshotLinks.get(record.screenshot),
       database: record.database && typeof record.database === 'object' ? record.database : undefined,
       http: httpRecord ? {
         method: httpRecord.method,
@@ -225,17 +250,10 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
         secretName.test(name) ? '••••••' : value
       ]))
     : undefined;
-  const images = Array.isArray(run.screenshots) ? run.screenshots.map((url, position) => ({
-    index: run.screenshotIndices?.[position] ?? position, url
-  })) : [];
-  const browserLink = (artifact: string) => run.artifactPageBase ? new URL(artifact, run.artifactPageBase).href : undefined;
-  const screenshots = images.filter(({ url }) => typeof url === 'string' && url.startsWith('/api/artifacts?ticket='))
-    .map(({ url, index }) => ({ name: `Screenshot ${index + 1}`, url: api.absoluteUrl(url), openUrl: browserLink(`screenshot/${index}`) }));
+  const screenshots = images.map(({ url, index }) => ({ name: `Screenshot ${index + 1}`, openUrl: screenshotLinks.get(url) }));
   const trace = run.trace?.available
     ? {
         available: true, state: run.trace.state,
-        downloadUrl: run.trace.downloadUrl?.startsWith('/api/artifacts?ticket=') ? api.absoluteUrl(run.trace.downloadUrl) : undefined,
-        viewerUrl: run.trace.viewerUrl?.startsWith('/trace-viewer/?trace=') ? api.absoluteUrl(run.trace.viewerUrl) : undefined,
         openUrl: browserLink('viewer'), downloadPageUrl: browserLink('download')
       }
     : { available: false, state: run.trace?.state, reason: hasShortSecret ? undefined : redactStrings(run.trace?.reason, secrets) };
@@ -248,6 +266,12 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
     durationMs: run.durationMs,
     currentStep: run.currentStep,
     totalSteps: run.totalSteps,
+    executedSteps: run.executedSteps,
+    passedSteps: run.passedSteps,
+    failedSteps: run.failedSteps,
+    unexecutedSteps: run.unexecutedSteps,
+    progressPercent: run.progressPercent,
+    firstUnexecutedStep: run.firstUnexecutedStep,
     error: hasShortSecret ? undefined : run.error,
     dataCaseName: run.dataCaseName,
     dataCaseVariables: safeDataCaseVariables,
@@ -486,7 +510,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('cancel_suite_run', {
-    description: `Cancel a pending or running suite. An already-running check may finish, but no subsequent sequential check will be started. Requires ${WRITE_ROLES}.`,
+    description: `Cancel a pending or running suite and interrupt its active browser steps. No subsequent sequential check will be started. Requires ${WRITE_ROLES}.`,
     inputSchema: { suiteRunId: z.string().min(1) }
   }, async ({ suiteRunId }) => {
     try { return result(await api.request(`/suite-runs/${encodeURIComponent(suiteRunId)}/cancel`, { method: 'POST', body: jsonBody({}) })); }
@@ -500,17 +524,18 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   }, async ({ runId }) => {
     try {
       const run = await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`);
-      const safeRun = await safeRunPayload(api, run);
-      return result({ id: safeRun.id, status: safeRun.status, startedAt: safeRun.startedAt, finishedAt: safeRun.finishedAt, durationMs: safeRun.durationMs, currentStep: safeRun.currentStep, totalSteps: safeRun.totalSteps, error: safeRun.error });
+      const safeRun = safeRunPayload(run);
+      const { stepResults: _steps, screenshots: _screenshots, trace: _trace, dataCaseName: _case, dataCaseVariables: _variables, ...status } = safeRun;
+      return result(status);
     } catch (error) { return fail(error); }
   });
 
   server.registerTool('get_run_results', {
     annotations: { readOnlyHint: true },
-    description: `Get step results, trace state and artifact links. Use openUrl or downloadPageUrl in a signed-in browser for a fresh ticket. Direct file links expire in five minutes. Metadata masks secrets. Captured files may contain inputs and requests. Requires ${READ_ROLES}.`,
+    description: `Get step results, trace state and artifact page links. Use openUrl or downloadPageUrl in a signed-in browser. Metadata masks secrets. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
-    try { return result(await safeRunPayload(api, await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }
+    try { return result(safeRunPayload(await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }
     catch (error) { return fail(error); }
   });
 }

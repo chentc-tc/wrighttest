@@ -25,6 +25,7 @@ export type StepAction =
   | 'httpRequest';
 
 export interface Step {
+  failureMode?: 'stop' | 'continue';
   action: StepAction;
   generator?: 'username' | 'email' | 'password' | 'uuid' | 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'pattern';
   generatorOptions?: Record<string, string | number | boolean>;
@@ -333,7 +334,7 @@ export interface SuiteRun {
   currentOrder: number;
   outputMetadata: Array<{ sourceTestId: string; outputVariable: string; targetTestId: string; targetVariable: string; type: string; secret: boolean }>;
   orderedChecks: Array<{ testId: string; name: string; order: number }>;
-  testRuns: Array<{ id: string; testId: string; suiteOrder: number; status: string; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; test: { name: string } }>;
+  testRuns: Array<Pick<TestRun, 'totalSteps' | 'executedSteps' | 'failedSteps' | 'passedSteps' | 'unexecutedSteps'> & { id: string; testId: string; suiteOrder: number; status: string; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; test: { name: string } }>;
 }
 
 export interface Environment {
@@ -492,6 +493,12 @@ export interface TestRun {
   screenshotIndices?: number[];
   currentStep?: number | null;
   totalSteps?: number | null;
+  executedSteps?: number;
+  passedSteps?: number;
+  failedSteps?: number;
+  unexecutedSteps?: number;
+  firstUnexecutedStep?: number;
+  progressPercent?: number;
   testId: string;
   environmentId?: string | null;
   stepResults?: Array<{
@@ -502,6 +509,11 @@ export interface TestRun {
     durationMs: number;
     screenshot?: string | null;
     screenshotError?: string;
+    failureMode?: Step['failureMode'];
+    expected?: string | number | boolean;
+    actual?: string | number | boolean | null;
+    actualUnavailableReason?: string;
+    continued?: boolean;
     error?: string | null;
     generated?: { variableName: string; generator: string; secret: boolean; value?: string | number | boolean };
     captured?: { variableName: string; source: string; type: string; secret: boolean; createdByStep: number; value?: string | number | boolean | null | Record<string, unknown> | unknown[] };

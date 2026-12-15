@@ -1,4 +1,17 @@
+export const browserAssertionActions = [
+  'assertVisible', 'assertHidden', 'assertText', 'assertValue',
+  'assertURL', 'assertTitle', 'assertChecked', 'assertCount'
+] as const;
+
+export type BrowserAssertionAction = typeof browserAssertionActions[number];
+export type FailureMode = 'stop' | 'continue';
+
+export function isBrowserAssertion(action: string): action is BrowserAssertionAction {
+  return browserAssertionActions.some(assertion => assertion === action);
+}
+
 export interface Step {
+  failureMode?: FailureMode;
   action:
     | 'goto'
     | 'click'

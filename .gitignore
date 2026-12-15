@@ -47,6 +47,7 @@ Thumbs.db
 /tmp/
 /screenshots/
 /traces/
+/.soft-assert-local/
 
 # Docker
 docker-compose.override.yml

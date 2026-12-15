@@ -408,6 +408,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   </Text>
                   <Text type="secondary" className="wt-editor-step-card__summary">{stepSummary}</Text>
                 </div>
+                {opt.group === 'Assertions' && step.failureMode === 'continue' && <Tag color="warning">{t('step.softAssertion')}</Tag>}
                 {isInvalid && <Tag color="error">{t('step.validation.invalid')}</Tag>}
                 {validation?.status === 'ambiguous' && <span style={{ color: 'var(--wt-color-warning)', fontSize: 12 }}>{t('step.selectorAmbiguous')}</span>}
                 {validation?.status === 'not_found' && <span style={{ color: 'var(--wt-color-danger)', fontSize: 12 }}>{t('step.selectorNotFound')}</span>}
@@ -423,6 +424,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   disabled={readOnly}
                   onChange={(action) => updateStep(index, {
                     action,
+                    failureMode: ACTION_OPTIONS.some(option => option.value === action && option.group === 'Assertions') ? step.failureMode : undefined,
                     ...(action === 'generateData' && step.action !== 'generateData' ? { generator: 'username', generatorOptions: { prefix: 'user_', length: 16, charset: 'lowercase-digits' }, saveAs: 'USERNAME', secret: false, replace: false } : {}),
                     ...(action === 'captureValue' && step.action !== 'captureValue' ? { captureSource: 'text', selector: '', saveAs: 'CAPTURED_VALUE', secret: false, replace: false } : {}),
                     ...(action === 'executeSql' || action === 'assertDatabaseResult'
@@ -922,6 +924,19 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   )}
                 </div>
               )}
+
+              {opt.group === 'Assertions' && <div style={{ flex: '0 1 275px' }}>
+                <Text type="secondary">{t('step.failureMode')}</Text>
+                <Select
+                  aria-label={t('step.failureMode')}
+                  style={{ width: '100%' }}
+                  disabled={readOnly}
+                  value={step.failureMode ?? 'stop'}
+                  options={[{ value: 'stop', label: t('step.stopOnFailure') }, { value: 'continue', label: t('step.continueOnFailure') }]}
+                  onChange={(failureMode: NonNullable<Step['failureMode']>) => updateStep(index, { failureMode })}
+                />
+                {step.failureMode === 'continue' && <Text type="secondary">{t('step.continueOnFailureHelp')}</Text>}
+              </div>}
 
               {step.action === 'click' && (
                 <Checkbox

@@ -9,6 +9,8 @@ import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import { isSecretVariableName } from '../utils/variable-context';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { parseByteRange, resolveArtifactPath } from '../services/artifact-path';
+import { runStepProgress } from '../services/run-step-progress';
+import { redactBrowserEvidence } from '../services/browser-assertion';
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
@@ -416,6 +418,16 @@ export async function runRoutes(fastify: FastifyInstance) {
     const screenshotIndices = screenshotUrls.flatMap((url, index) => url ? [index] : []);
     return {
       ...publicRun,
+      ...runStepProgress(run),
+      test: {
+        ...run.test,
+        url: redactBrowserEvidence(run.test.url),
+        steps: Array.isArray(run.test.steps) ? run.test.steps.map(step => {
+          if (!step || typeof step !== 'object' || Array.isArray(step) || typeof step.action !== 'string') return step;
+          if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') return step;
+          return { action: step.action };
+        }) : run.test.steps
+      },
       screenshots: screenshotIndices.map((index) => screenshotUrls[index]),
       screenshotIndices,
       artifactPageBase,

@@ -155,6 +155,10 @@ AI-assisted generation is an external-client workflow, not a new backend model o
 
 The workflow caps one request at five Checks and limits each failed Check to two repair attempts. It requires a plan before creating records, assertions grounded in page observations, separate reporting of PASSED/FAILED/NOT TESTED, user approval for actions with possible external effects, and honest reporting when a product defect is not a test defect. It cannot test credential-gated flows through the unauthenticated exploration session.
 
+## Browser assertion failures
+
+Browser assertion steps accept `failureMode: "continue"` to record a comparison mismatch and then execute the following step. `get_check` returns `stop` as the effective default for older steps. `get_run_status` reports completed-step counts while the worker runs, and `get_run_results` returns the recorded comparison, effective failure mode, and whether the next step was entered. A Run with a mismatch remains failed when it reaches the end. Artifact page URLs open in a signed-in browser and obtain a fresh ticket through the Run's project permissions.
+
 ## Database checks
 
 The existing `create_check`, `update_check`, `get_check`, `run_check`, and `get_run_results` tools serialize database steps as part of the Check's normal `steps` array. `list_database_connections` and `get_database_connection` expose safe metadata only; neither can retrieve a password. No arbitrary SQL execution tool is provided. Check execution still uses the backend worker, project membership rules, the connection access mode, parameter binding, query limits, and SSRF controls. See [Database Connections and Testing](./database-testing.md) for SQL step fields, assertions, and an end-to-end example.

@@ -256,16 +256,19 @@ export class VariableContext {
     return [...this.runtime.values()].map((entry) => ({ ...entry, value: cloneAndValidateValue(entry.value, entry.name) }));
   }
 
-  redact(text: string) {
-    let result = text;
-    const secrets = this.getAllEntries()
+  getSecretValues() {
+    return this.getAllEntries()
       .filter((entry) => entry.secret && entry.value !== null)
       .map((entry) => {
         if (entry.value === null) return '';
         return typeof entry.value === 'object' ? JSON.stringify(entry.value) : String(entry.value);
       })
-      .filter((value) => value.length > 0)
-      .sort((left, right) => right.length - left.length);
+      .filter((value) => value.length > 0);
+  }
+
+  redact(text: string) {
+    let result = text;
+    const secrets = this.getSecretValues().sort((left, right) => right.length - left.length);
     for (const secret of secrets) result = result.split(secret).join('••••••');
     return result;
   }

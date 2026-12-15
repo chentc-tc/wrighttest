@@ -13,6 +13,13 @@ import path from 'node:path';
 import { saveFile, withTraceDirectory } from '../services/run-artifacts';
 import { moveProjectCheck, projectCheckOrder } from '../services/check-order';
 
+function checkValidationError(error: z.ZodError) {
+  const { formErrors, fieldErrors } = error.flatten();
+  const steps = error.issues.filter(issue => issue.path[0] === 'steps').map(issue =>
+    `${issue.path.map(String).join('.')}: ${issue.message}`);
+  return { formErrors, fieldErrors: { ...fieldErrors, ...(steps.length ? { steps } : {}) } };
+}
+
 const urlOrTemplate = z.string().refine((value) => {
   if (value.includes('{{')) return true;
   try {
@@ -122,7 +129,7 @@ export async function testRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/tests', async (req, reply) => {
     const result = CreateTestSchema.safeParse(req.body);
     if (!result.success) {
-      return reply.status(400).send({ error: result.error.flatten() });
+      return reply.status(400).send({ error: checkValidationError(result.error) });
     }
 
     const project = await prisma.project.findUnique({
@@ -159,7 +166,7 @@ export async function testRoutes(fastify: FastifyInstance) {
   fastify.patch<{ Params: { id: string } }>('/tests/:id', async (req, reply) => {
     const result = UpdateTestSchema.safeParse(req.body);
     if (!result.success) {
-      return reply.status(400).send({ error: result.error.flatten() });
+      return reply.status(400).send({ error: checkValidationError(result.error) });
     }
 
     const existingTest = await prisma.test.findUnique({
@@ -230,7 +237,7 @@ export async function testRoutes(fastify: FastifyInstance) {
   fastify.post('/tests/validate', async (req, reply) => {
     const result = ValidateStepsSchema.safeParse(req.body);
     if (!result.success) {
-      return reply.status(400).send({ error: result.error.flatten() });
+      return reply.status(400).send({ error: checkValidationError(result.error) });
     }
 
     const { userId } = getAuthUser(req);

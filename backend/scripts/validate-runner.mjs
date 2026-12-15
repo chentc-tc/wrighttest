@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import siteHeaders from './site-headers.cjs';
 import { chromium } from 'playwright';
@@ -278,7 +279,8 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
   const canNavigateInitialUrl = !hasUnresolvedVariables(url);
   let pageKnown = canNavigateInitialUrl;
 
-  const browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const browser = await chromium.launch({ headless: true, ...(executablePath && existsSync(executablePath) ? { executablePath } : {}) });
   const context = await browser.newContext({
     ...deviceConfig,
     ...(headers.length ? { serviceWorkers:'block' } : {}),
@@ -322,11 +324,36 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
       }
 
       if (step.action === 'assertURL' || step.action === 'assertTitle') {
+        if (step.failureMode === 'continue' && !step.options?.exact && !hasUnresolvedVariables(step.expected ?? '')) {
+          try {
+            new RegExp(step.expected);
+          } catch {
+            results.push({ index, status: 'action_failed', error: 'Invalid assertion pattern.' });
+            continue;
+          }
+        }
         if (step.expected && hasUnresolvedVariables(step.expected)) {
           results.push({ index, status: 'skipped', selector: step.selector });
           continue;
         }
         results.push({ index, status: 'skipped' });
+        continue;
+      }
+
+      if (step.failureMode === 'continue' && pageKnown && step.selector && !hasUnresolvedVariables(step.selector)) {
+        try {
+          const locator = resolveLocator(page, step.selector);
+          const target = step.action !== 'assertCount' && step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
+          const count = await target.count();
+          const invalidCount = step.action === 'assertCount' && !hasUnresolvedVariables(step.expected ?? '') && !Number.isFinite(Number(step.expected));
+          results.push({
+            index, selector: step.selector, resolvedCount: count,
+            status: invalidCount ? 'action_failed' : step.action !== 'assertCount' && count > 1 ? 'ambiguous' : 'ok',
+            ...(invalidCount ? { error: 'Expected count must be numeric.' } : {})
+          });
+        } catch {
+          results.push({ index, selector: step.selector, status: 'action_failed', error: 'Browser assertion locator could not be evaluated.' });
+        }
         continue;
       }
 

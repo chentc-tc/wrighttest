@@ -22,3 +22,4 @@ tmp
 *.log
 test-results
 .playwright-mcp
+.soft-assert-local
