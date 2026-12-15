@@ -61,7 +61,7 @@ if (process.argv.includes('--fixture')) {
     const value = data.get(id) ?? '';
     res.end(`<!doctype html><title>Execution fixture</title>
       <span id="identity">${shown}</span><span id="account">${account}</span><span id="clean" ${value ? 'hidden' : ''}>clean</span>
-      <input id="marker"><button id="set">Write</button><button id="clear">Clear</button>
+      <input id="marker" placeholder="marker"><button id="set">Write</button><button id="clear">Clear</button>
       <output id="value">${value}</output>
       <script>
         const send = async (action) => {
@@ -122,6 +122,7 @@ async function runAcceptance() {
     }
     await page.locator('#clear').click();
     await page.locator('#clean').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#marker:placeholder-shown').inputValue(), '');
     if (process.argv.includes('--boundaries')) {
       for (const label of ['accountA', 'accountB']) {
         await page.goto(base + '/fixture-login/' + label);
@@ -200,21 +201,22 @@ async function runAcceptance() {
       report.suiteId = config.id;
       for (const [i, check] of checks.entries()) {
         check.steps.splice(2, 0,
-          { action: 'assertVisible', selector: '#clean' },
+          { action: 'assertVisible', selector: '#clean:visible ~ #marker:placeholder-shown' },
           { action: 'assertCount', selector: '#value:not(:empty)', expected: '0' },
           { action: 'assertText', selector: '#account', expected: 'anonymous' });
         await call('/tests/' + check.id, 'PATCH', { steps: check.steps });
       }
-      for (const mode of ['off', 'joint']) {
-        if (mode === 'joint') {
+      for (const mode of ['off', 'optimized', 'joint']) {
+        if (mode === 'optimized') {
+          await call('/suites/' + config.id, 'PATCH', { executionConfig: {
+            optimization: { ...config.executionConfig.optimization, maxConcurrency: 2, reuse: 'PAGE' }
+          } });
+        } else if (mode === 'joint') {
           const steps = checks[0].steps.slice();
           steps.splice(8, 0, ...['first', 'second'].map(expected => ({
             action: 'assertText', selector: '#value', expected, options: { timeout: 350 }, failureMode: 'continue'
           })), { action: 'assertText', selector: '#value', expected: '{{MARKER}}' });
           await call('/tests/' + checks[0].id, 'PATCH', { steps });
-          await call('/suites/' + config.id, 'PATCH', { executionConfig: {
-            optimization: { ...config.executionConfig.optimization, maxConcurrency: 2, reuse: 'PAGE' }
-          } });
         }
         const offset = (await events()).length;
         const started = Date.now();
@@ -237,12 +239,14 @@ async function runAcceptance() {
         const status = joint ? 'FAILED' : 'PASSED';
         assert.equal(result.status, status);
         assert.deepEqual(runs.map(r => r.status), [status, 'PASSED', 'PASSED']);
-        assert.equal(result.concurrency.peak, joint ? 2 : 1);
-        assert.equal(writes.some(a => writes.some(b => a.id !== b.id && a.start < b.end && b.start < a.end)), joint);
+        assert.equal(result.concurrency.peak, mode === 'off' ? 1 : 2);
+        assert.equal(writes.some(a => writes.some(b => a.id !== b.id && a.start < b.end && b.start < a.end)), mode !== 'off');
         assert(runs.every(r => r.executionMetrics.cleanup === 'verified' && r.stepResults.length === r.totalSteps));
         if (joint) {
           assert.equal(result.testRuns[0].failedSteps, 2);
           assert.deepEqual(runs[0].stepResults.filter(s => s.status === 'failed').map(s => [s.index,s.continued]), [[8,true],[9,true]]);
+        }
+        if (mode !== 'off') {
           assert.equal(runs[2].executionMetrics.actualReuse, 'PAGE');
           assert.equal(runs[2].executionMetrics.pagesCreated, 0);
           assert(writes.filter(e => e.marker === markers[0]).at(-1).end <= writes.find(e => e.marker === markers[2]).start);

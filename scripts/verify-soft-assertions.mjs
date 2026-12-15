@@ -210,9 +210,19 @@ async function verifySensitiveFills(call) {
       const run = await execute(name, url, steps);
       const softMode = failureMode === 'continue';
       verify(run, 'FAILED', 12, softMode ? 12 : 4, softMode ? 6 : 1);
-      assert.equal(run.trace.available, false);
-      assert.match(run.trace.reason, /sensitive input/);
-      assert.equal(await prisma.runArtifact.count({ where: { runId: run.id, filename: run.id + '.zip' } }), 0);
+      assert.equal(run.trace.available, true);
+      const archive = await fetch(new URL(run.trace.downloadUrl, VITE_BACKEND_URL));
+      assert.equal(archive.status, 200);
+      const { unzipSync } = await import('fflate');
+      const trace = unzipSync(new Uint8Array(await archive.arrayBuffer()));
+      assert.ok(trace['trace.trace']?.length);
+      const viewer = await browser.newPage();
+      try {
+        await viewer.goto(new URL(run.trace.viewerUrl, VITE_BACKEND_URL).href);
+        await viewer.getByText('Step 2', { exact: false }).first().waitFor({ timeout: 15000 });
+      } finally {
+        await viewer.close();
+      }
       const stored = await prisma.testRun.findUniqueOrThrow({
         where: { id: run.id }, select: { error: true, stepResults: true, traceUnavailableReason: true }
       });
@@ -272,7 +282,7 @@ async function verifySensitiveFills(call) {
         assert.deepEqual(masked, [true, true, true, false], 'Mask mismatch at step ' + (step.index + 1));
         maskedImages++;
       }
-      await evidence(name, run, { maskedImages, verifiedChannels: ['storage', 'API', 'UI', 'MCP', 'PNG'] });
+      await evidence(name, run, { maskedImages, rawTraceOpened: true, verifiedChannels: ['storage', 'API', 'UI', 'MCP', 'PNG'] });
     }
   } finally {
     await browser.close();
@@ -281,6 +291,42 @@ async function verifySensitiveFills(call) {
 }
 
 for (const name of cases) {
+  if (/^joint-[a-f0-9]{8}$/.test(name)) {
+    const { projectId, suiteId, modes } = JSON.parse(await readFile(
+      'node_modules/.cache/parallel-31/report-' + name.slice(6) + '.json', 'utf8'));
+    const { runs, result } = modes.joint;
+    const checkId = runs[0].testId;
+    const suite = async () => (await api('/projects/' + projectId + '/suites')).find(s => s.id === suiteId);
+    const { optimization, dataCaseIndexes } = (await suite()).executionConfig;
+    assert.equal(optimization.reuse, 'PAGE');
+    assert.equal(optimization.maxConcurrency, 2);
+    await withMcp(async call => {
+      const { resourceGuard, steps } = await call('get_check', { checkId });
+      assert.equal(steps[8].failureMode, 'continue');
+      assert.equal(resourceGuard.cleanSelector, '#clean');
+      assert.deepEqual((await call('update_check', { checkId, resourceGuard })).resourceGuard, resourceGuard);
+      const updated = await call('update_suite_optimization', { suiteId, optimization });
+      assert.deepEqual(updated.executionConfig.optimization, optimization);
+      assert.equal((await call('get_suite_run', { suiteRunId: result.id })).testRuns[0].failedSteps, 2);
+      assert.equal((await call('get_run_results', { runId: runs[2].id })).executionMetrics.actualReuse, 'PAGE');
+    });
+    await openUi('/projects/' + projectId + '/suites', async page => {
+      await page.locator('tr').filter({ hasText: 'A1 B A2' }).locator('.anticon-edit').click();
+      const dialog = page.locator('.wt-suite-editor');
+      await dialog.getByText('同资源页面', { exact: true }).waitFor();
+      assert.equal(await dialog.getByRole('spinbutton').inputValue(), '2');
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/suites/' + suiteId)),
+        dialog.locator('.ant-modal-footer .ant-btn-primary').click()
+      ]);
+      assert.equal(response.status(), 200);
+    });
+    const saved = (await suite()).executionConfig;
+    assert.deepEqual(saved.optimization, optimization);
+    assert.deepEqual(saved.dataCaseIndexes, dataCaseIndexes);
+    console.log('Verified UI, MCP and API', projectId, suiteId, checkId);
+    continue;
+  }
   const url = `${fixture}/?sample=${name}`;
   if (name === 'A10-fill') await withMcp(verifySensitiveFills);
   if (name === 'A01' || name === 'A02') {
