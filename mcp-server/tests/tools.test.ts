@@ -89,10 +89,37 @@ test('batch waits preserve progress on timeout and return failed terminal cases'
   assert.equal((await invoke('wait_for_batch', { pollIntervalMs: 250 })).status, 'FAILED');
 });
 
+for (const legacy of [false, true]) {
+  test('list_checks returns 655 lightweight rows and only get_check loads details, legacy=' + legacy, async t => {
+    const paths: string[] = [];
+    const items = Array.from({ length: 655 }, (_, i) => ({
+      id: String(i), name: 'Check ' + i, moduleId: null, stepsCount: legacy ? null : 100,
+      lastRunStatus: i ? 'PASSED' : null, updatedAt: legacy ? null : '2026-12-15T12:00:00.000Z'
+    }));
+    const { client, server } = await connectedClient(async url => {
+      const path = new URL(String(url));
+      paths.push(path.pathname);
+      if (path.pathname === '/tests/0') return Response.json({ id: '0', steps: [{ action: 'click', selector: '#details' }] });
+      assert.equal(path.searchParams.get('summary'), '1');
+      const start = (Number(path.searchParams.get('page')) - 1) * 500;
+      return Response.json({ total: items.length, summary: !legacy, items: legacy
+        ? items.slice(start, start + 500).map(({ id, name, moduleId, lastRunStatus }) => ({ id, name, moduleId, runs: lastRunStatus ? [{ status: lastRunStatus }] : [] }))
+        : items.map(row => ({ ...row, testData: ['private'], url: 'private', steps: ['private'] })) });
+    });
+    t.after(async () => { await client.close(); await server.close(); });
+    const result = await client.callTool({ name: 'list_checks', arguments: { projectId: 'p' } });
+    assert.deepEqual(JSON.parse(firstText(result)), items);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+    assert.deepEqual(paths, Array(legacy ? 2 : 1).fill('/projects/p/catalog/checks'));
+    const detail = await client.callTool({ name: 'get_check', arguments: { checkId: '0' } });
+    assert.equal(JSON.parse(firstText(detail)).steps[0].selector, '#details');
+  });
+}
+
 test('search combines filters and excludes filled values and step bodies', async t => {
   const { client, server } = await connectedClient(async url => Response.json(String(url).endsWith('/catalog')
     ? { modules: [{ id: 'm', name: 'Cases' }] }
-    : [{ id: 'c', name: 'New entry', moduleId: 'm', updatedAt: 'stamp', steps: [{ action: 'fill', selector: '#x', value: 'private' }] }]));
+    : { total: 1, items: [{ id: 'c', name: 'New entry', moduleId: 'm', updatedAt: 'stamp', steps: [{ action: 'fill', selector: '#x', value: 'private' }] }] }));
   t.after(async () => { await client.close(); await server.close(); });
   const search = async (keyword: string) => JSON.parse(firstText(await client.callTool({
     name: 'search_checks', arguments: { projectId: 'p', keyword, moduleId: 'm', name: 'NEW' }

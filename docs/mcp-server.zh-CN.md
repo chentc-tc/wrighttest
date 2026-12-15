@@ -68,6 +68,10 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 
 ## 运行已有 Check
 
+**批量盘点**时，调用一次 `list_checks`，传入 `projectId`。每条仅含 `id`、`name`、`moduleId`、`stepsCount`、`lastRunStatus`、`updatedAt`。可直接在本地筛选和去重。需要完整步骤时用 `get_check` 传入 `checkId`。未运行过的检查项最近状态为 `null`。
+
+旧后端兼容模式会自动合并目录分页，步骤数和更新时间为 `null`，关键词只匹配名称和模块。编辑前通过 `get_check` 获取时间戳。
+
 **第一步，查找用例。** 用 `list_check_catalog` 确认模块，然后调用 `search_checks`。同名时核对模块和 ID。搜索支持名称、URL、模块名、步骤动作和选择器，默认返回 50 条，最多 100 条。传 `moduleId: null` 只查未分类项。
 
 ### search_checks

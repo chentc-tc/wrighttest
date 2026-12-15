@@ -357,6 +357,32 @@ function testDataView(value: unknown, key = ''): unknown {
   return Object.fromEntries(Object.entries(cell).map(([name, entry]) => [name, testDataView(entry, name)]));
 }
 
+type CatalogItem = {
+  id: string; name: string; moduleId: string | null; stepsCount?: number; updatedAt?: string;
+  lastRunStatus?: string | null; runs?: { status: string }[];
+};
+
+async function checkSummaries(api: WrightTestApi, projectId: string, keyword?: string) {
+  const path = '/projects/' + encodeURIComponent(projectId) + '/catalog/checks';
+  const query = new URLSearchParams({ summary: '1', size: '500' });
+  if (keyword) query.set('keyword', keyword);
+  const checks = [];
+  const seen = new Set<string>();
+  // 旧生产后端会忽略 summary，按项目原有顺序分页读取，绝不回退到下载全部步骤。
+  for (let page = 1; ; page++) {
+    query.set('page', String(page));
+    const response = await api.request<{ summary?: boolean; items: CatalogItem[]; total: number }>(path + '?' + query);
+    for (const row of response.items) {
+      if (seen.has(row.id)) throw new Error('Catalog changed during paging. Retry the lookup.');
+      seen.add(row.id);
+      checks.push({ id: row.id, name: row.name, moduleId: row.moduleId ?? null, stepsCount: row.stepsCount ?? null,
+        lastRunStatus: row.lastRunStatus ?? row.runs?.[0]?.status ?? null, updatedAt: row.updatedAt ?? null });
+    }
+    if (checks.length === response.total) return { checks, legacy: !response.summary };
+    if (!response.items.length || checks.length > response.total) throw new Error('Incomplete catalog. Retry the lookup.');
+  }
+}
+
 export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   server.registerTool('get_platform_health', {
     annotations: readOnly, description: 'Check backend, PostgreSQL, Redis and the local queue worker.', inputSchema: {}
@@ -429,25 +455,25 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
   server.registerTool('search_checks', {
     annotations: readOnly, description: 'Filter by partial name, moduleId (null for unassigned), or keyword in name, URL, module, action and selector. Never searches filled values.',
-    inputSchema: { projectId: Id, name: z.string().optional(), moduleId: Id.nullable().optional(), keyword: z.string().optional(),
+    inputSchema: { projectId: Id, name: z.string().optional(), moduleId: Id.nullable().optional(), keyword: z.string().max(500).optional(),
       offset: stepIndex.default(0), limit: z.number().int().min(1).max(100).default(50) }
   }, async ({ projectId, name, moduleId, keyword, offset, limit }) => {
     try {
       const base = '/projects/' + encodeURIComponent(projectId);
-      type Row = { id: string; name: string; url: string; moduleId: string | null; updatedAt: string; steps: { action: string; selector?: string }[] };
-      const [rows, catalog] = await Promise.all([api.request<Row[]>(base + '/tests'),
+      const [{ checks, legacy }, catalog] = await Promise.all([checkSummaries(api, projectId, keyword?.trim()),
         api.request<{ modules: { id: string; name: string }[] }>(base + '/catalog')]);
       const modules = new Map(catalog.modules.map(m => [m.id, m.name]));
       const needle = keyword?.trim().toLowerCase();
-      const matches = rows.filter(row => {
+      const matches = checks.filter(row => {
         if (moduleId !== undefined && row.moduleId !== moduleId) return false;
         if (name && !row.name.toLowerCase().includes(name.trim().toLowerCase())) return false;
-        return !needle || [row.name, row.url, modules.get(row.moduleId ?? ''), ...row.steps.flatMap(s => [s.action, s.selector])]
+        return !legacy || !needle || [row.name, modules.get(row.moduleId ?? '')]
           .some(text => text?.toLowerCase().includes(needle));
       });
-      return result({ total: matches.length, offset, checks: matches.slice(offset, offset + limit).map(row => ({
-        id: row.id, name: row.name, moduleId: row.moduleId, moduleName: modules.get(row.moduleId ?? ''),
-        stepsCount: row.steps.length, updatedAt: row.updatedAt
+      return result({ total: matches.length, offset,
+        ...(legacy && needle ? { warning: 'Older backend: keyword matches Check and module names only. Upgrade the backend for URL, action and selector search.' } : {}),
+        checks: matches.slice(offset, offset + limit).map(row => ({
+        ...row, moduleName: modules.get(row.moduleId ?? '')
       })) });
     } catch (error) { return fail(error); }
   });
@@ -766,12 +792,11 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
 
   server.registerTool('list_checks', {
     annotations: { readOnlyHint: true },
-    description: `List checks in a project. Requires ${READ_ROLES}.`,
+    description: `List all Check summaries without steps. Older servers return null for stepsCount and updatedAt. Use get_check for details. Requires ${READ_ROLES}.`,
     inputSchema: { projectId: z.string().min(1) }
   }, async ({ projectId }) => {
     try {
-      const checks = await api.request<Record<string, unknown>[]>(`/projects/${encodeURIComponent(projectId)}/tests`);
-      return result(checks.map((check) => ({ id: check.id, projectId: check.projectId, moduleId: check.moduleId, name: check.name, url: check.url, device: check.device, environmentId: check.environmentId, stepsCount: Array.isArray(check.steps) ? check.steps.length : 0, runCount: check._count && typeof check._count === 'object' ? (check._count as Record<string, unknown>).runs : undefined })));
+      return result((await checkSummaries(api, projectId)).checks);
     } catch (error) { return fail(error); }
   });
 

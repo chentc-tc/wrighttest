@@ -28,7 +28,7 @@ For a remote installation, set `WRIGHTTEST_URL` to the backend API base URL. Use
 | `delete_project_variable` | `DELETE /variables/:id` | Owner, Editor for non-secret values; Owner for secret values |
 | `list_check_catalog` | `GET /projects/:projectId/catalog` | Owner, Editor, Viewer |
 | `create_check_module` | `POST /projects/:projectId/catalog/modules` | Owner, Editor |
-| `list_checks` | `GET /projects/:projectId/tests` | Owner, Editor, Viewer |
+| `list_checks` | `GET /projects/:projectId/catalog/checks?summary=1` | Owner, Editor, Viewer |
 | `get_check` | `GET /tests/:id` | Owner, Editor, Viewer |
 | `list_environments` | `GET /projects/:projectId/environments` | Owner, Editor, Viewer |
 | `get_test_data` | `GET /tests/:id` | Owner, Editor, Viewer |
@@ -41,7 +41,7 @@ For a remote installation, set `WRIGHTTEST_URL` to the backend API base URL. Use
 | `list_suite_runs` | `GET /projects/:projectId/suite-runs?suiteId=...` | Owner, Editor, Viewer |
 | `run_all_data_cases` | `POST /tests/:id/runs/all-cases` | Owner, Editor |
 | `wait_for_run` | `GET /runs/:id or GET /suite-runs/:id` | Owner, Editor, Viewer |
-| `search_checks` | `GET /projects/:projectId/tests and /catalog` | Owner, Editor, Viewer |
+| `search_checks` | `GET /projects/:projectId/catalog/checks?summary=1` and module catalog | Owner, Editor, Viewer |
 | `batch_create_checks` | `POST /projects/:projectId/tests/batch-create` | Owner, Editor |
 | `batch_update_checks` | `PATCH /projects/:projectId/tests/batch-update` | Owner, Editor |
 | `patch_check_steps` | `PATCH /tests/:id/steps` | Owner, Editor |
