@@ -51,7 +51,20 @@ const TestDataSchema = z.array(z.object({
   ]))
 })).max(100);
 
+const ResourceGuard = z.object({
+  variable: z.string(), identitySelector: z.string(), cleanSelector: z.string(), writePath: z.string(),
+  readinessPath: z.string().optional(), accountVariable: z.string().optional(),
+  reuseInitialNavigation: z.boolean().optional()
+}).strict().nullable().optional();
+
+const SuiteOptimization = z.object({
+  maxConcurrency: z.number().int().min(1).max(16).optional(),
+  reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).optional(),
+  resourceGroups: z.record(z.string(), z.string()).optional()
+}).strict();
+
 const CheckFields = {
+  resourceGuard: ResourceGuard,
   moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200),
   url: z.string().min(1),
@@ -63,6 +76,7 @@ const CheckFields = {
 };
 
 const UpdateCheckFields = {
+  resourceGuard: ResourceGuard,
   moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200).optional(),
   url: z.string().min(1).optional(),
@@ -134,6 +148,7 @@ function checkView(check: Record<string, unknown>) {
     device: check.device,
     environmentId: check.environmentId,
     useProjectAuthentication: check.useProjectAuthentication,
+    resourceGuard: check.resourceGuard,
     steps: check.steps,
     createdAt: check.createdAt,
     updatedAt: check.updatedAt
@@ -251,6 +266,7 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
     error: hasShortSecret ? undefined : run.error,
     dataCaseName: run.dataCaseName,
     dataCaseVariables: safeDataCaseVariables,
+    executionMetrics: run.executionMetrics,
     stepResults
   }, secrets);
   return { ...metadata, screenshots, trace };
@@ -424,6 +440,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     inputSchema: {
       projectId: z.string().min(1), name: z.string().min(1).max(100), checkIds: z.array(z.string().min(1)).min(1),
       executionMode: z.enum(['INDEPENDENT', 'SEQUENTIAL']).optional(),
+      optimization: SuiteOptimization.optional(),
       orderedCheckIds: z.array(z.string().min(1)).optional(),
       dataCaseIndexes: z.record(z.string(), z.number().int().nonnegative()).optional(),
       mappings: z.array(z.object({
@@ -432,14 +449,25 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
         required: z.boolean().default(true), expectedType: z.enum(['string', 'number', 'boolean', 'json', 'null']).optional()
       })).optional()
     }
-  }, async ({ projectId, name, checkIds, executionMode, orderedCheckIds, dataCaseIndexes, mappings }) => {
+  }, async ({ projectId, name, checkIds, executionMode, orderedCheckIds, dataCaseIndexes, mappings, optimization }) => {
     try {
       const testIds = orderedCheckIds ?? checkIds;
       return result(await api.request(`/projects/${encodeURIComponent(projectId)}/suites`, {
-        method: 'POST', body: jsonBody({ name, testIds, executionMode: executionMode ?? 'INDEPENDENT', executionConfig: { orderedTestIds: testIds, mappings: mappings ?? [], dataCaseIndexes: dataCaseIndexes ?? {} } })
+        method: 'POST', body: jsonBody({ name, testIds, executionMode: executionMode ?? 'INDEPENDENT', executionConfig: { orderedTestIds: testIds, mappings: mappings ?? [], dataCaseIndexes: dataCaseIndexes ?? {}, optimization } })
       }));
     }
     catch (error) { return fail(error); }
+  });
+
+  server.registerTool('update_suite_optimization', {
+    description: `Configure concurrency, explicit resource groups and browser reuse for an existing suite. Requires ${WRITE_ROLES}.`,
+    inputSchema: { suiteId: z.string().min(1), optimization: SuiteOptimization.nullable() }
+  }, async ({ suiteId, optimization }) => {
+    try {
+      return result(await api.request(`/suites/${encodeURIComponent(suiteId)}`, {
+        method: 'PATCH', body: jsonBody({ executionConfig: { optimization } })
+      }));
+    } catch (error) { return fail(error); }
   });
 
   server.registerTool('add_check_to_suite', {

@@ -209,7 +209,8 @@ async function start() {
     return { status: 'ok', db: 'connected' };
   });
 
-  const host = process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0';
+  const host = process.env.BACKEND_HOST?.trim() ||
+    (process.env.WRIGHTTEST_RECORDING_CONTAINER?.trim() ? '127.0.0.1' : '0.0.0.0');
   await fastify.listen({ port, host });
 }
 

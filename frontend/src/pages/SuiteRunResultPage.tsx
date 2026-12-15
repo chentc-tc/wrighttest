@@ -58,6 +58,10 @@ export default function SuiteRunResultPage() {
       <div className="wt-suite-run-mobile-card__details">
         <div><span>{t('suiteRun.dataCase')}</span><strong>{item.testRun?.dataCaseName ?? '—'}</strong></div>
         <div><span>{t('suiteRun.duration')}</span><strong>{item.testRun?.durationMs == null ? '—' : `${(item.testRun.durationMs / 1000).toFixed(2)}s`}</strong></div>
+        {item.testRun?.executionMetrics && <>
+          <div><span>{t('execution.actualResource', 'Resource identifier')}</span><strong>{item.testRun.executionMetrics.resourceId ?? '—'}</strong></div>
+          <div><span>{t('execution.actualReuse', 'Actual reuse')}</span><strong>{item.testRun.executionMetrics.actualReuse}</strong></div>
+        </>}
       </div>
       {item.testRun?.id
         ? <Button className="wt-suite-run-mobile-card__action" onClick={() => navigate(`/runs/${item.testRun!.id}`)}>{t('suiteRun.openResult')}</Button>
@@ -104,6 +108,10 @@ export default function SuiteRunResultPage() {
           <Descriptions.Item label={t('suiteRun.mode')}>{t(run.executionMode === 'SEQUENTIAL' ? 'suites.sequential' : 'suites.independent')}</Descriptions.Item>
           <Descriptions.Item label={t('suiteRun.started')}>{run.startedAt ? new Date(run.startedAt).toLocaleString(i18n.language) : '—'}</Descriptions.Item>
           <Descriptions.Item label={t('suiteRun.duration')}>{run.startedAt && run.finishedAt ? `${((new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1000).toFixed(2)}s` : '—'}</Descriptions.Item>
+          {run.concurrency && <>
+            <Descriptions.Item label={t('execution.peak', 'Peak concurrent runs')}>{run.concurrency.peak}</Descriptions.Item>
+            <Descriptions.Item label={t('execution.overlap', 'Execution overlap')}>{t('execution.milliseconds', { value: run.concurrency.overlapMs })}</Descriptions.Item>
+          </>}
         </Descriptions>
         {run.error ? <Alert style={{ marginTop: 16 }} type="error" showIcon message={plainRunError(run.error)} /> : null}
       </Card>
@@ -118,6 +126,19 @@ export default function SuiteRunResultPage() {
             { title: t('suiteRun.check'), dataIndex: ['test', 'name'], width: 220 },
             { title: t('suiteRun.status'), dataIndex: 'status', width: 130, render: (value: string) => <StatusBadge status={value} label={t(`suiteRun.status.${value}`, value)} /> },
             { title: t('suiteRun.dataCase'), dataIndex: 'dataCaseName', width: 180, render: (value: string | null) => value ?? '—' },
+            { title: t('execution.actualResource', 'Resource identifier'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => {
+              const expected = run.configSnapshot?.optimization?.resourceGroups[row.testId];
+              const actual = row.executionMetrics?.resourceId;
+              return actual && expected === actual ? actual : [expected, actual].filter(Boolean).join(' → ') || '—';
+            } },
+            { title: t('execution.actualReuse', 'Actual reuse'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => {
+              const metrics = row.executionMetrics;
+              return metrics ? <Space direction="vertical" size={0}>
+                <Tag>{metrics.actualReuse}</Tag>
+                {metrics.serialReason && <Typography.Text type="secondary">{metrics.serialReason}</Typography.Text>}
+                <Typography.Text type="secondary">{t('execution.queue')} {t('execution.milliseconds', { value: metrics.queuedMs })}</Typography.Text>
+              </Space> : '—';
+            } },
             { title: t('suiteRun.duration'), dataIndex: 'durationMs', width: 120, render: (value: number | null) => value === null ? '—' : `${(value / 1000).toFixed(2)}s` },
             { title: t('suiteRun.result'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => <Button onClick={() => navigate(`/runs/${row.id}`)}>{t('suiteRun.openResult')}</Button> }
           ]}

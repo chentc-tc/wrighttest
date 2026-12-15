@@ -300,6 +300,39 @@ export interface RunsResponse {
   summary: RunsSummary;
 }
 
+export type ReuseMode = 'OFF' | 'BROWSER' | 'PAGE';
+export interface SuiteOptimization {
+  maxConcurrency: number;
+  reuse: ReuseMode;
+  resourceGroups: Record<string, string>;
+}
+
+export interface ResourceGuard {
+  variable: string;
+  identitySelector: string;
+  cleanSelector: string;
+  writePath: string;
+  readinessPath?: string;
+  accountVariable?: string;
+  reuseInitialNavigation: boolean;
+}
+
+export interface ExecutionMetrics {
+  resourceId: string | null;
+  environmentId: string | null;
+  concurrencyLimit: number;
+  serialReason: string | null;
+  requestedReuse: ReuseMode;
+  actualReuse: ReuseMode;
+  navigationReason: string;
+  browserCreated: number;
+  pagesCreated: number;
+  queuedMs: number;
+  navigationReadyMs: number | null;
+  cleanup: 'not-required' | 'verified' | 'unknown';
+  cleanupReason: string | null;
+}
+
 export interface Suite {
   id: string;
   name: string;
@@ -313,6 +346,7 @@ export interface Suite {
       targetVariable: string; required: boolean; expectedType?: 'string' | 'number' | 'boolean' | 'json' | 'null';
     }>;
     dataCaseIndexes: Record<string, number>;
+    optimization?: SuiteOptimization;
   };
   createdAt: string;
   updatedAt: string;
@@ -331,9 +365,11 @@ export interface SuiteRun {
   finishedAt: string | null;
   createdAt: string;
   currentOrder: number;
+  configSnapshot: Suite['executionConfig'];
+  concurrency?: { peak: number; overlapMs: number };
   outputMetadata: Array<{ sourceTestId: string; outputVariable: string; targetTestId: string; targetVariable: string; type: string; secret: boolean }>;
   orderedChecks: Array<{ testId: string; name: string; order: number }>;
-  testRuns: Array<{ id: string; testId: string; suiteOrder: number; status: string; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; test: { name: string } }>;
+  testRuns: Array<{ id: string; testId: string; suiteOrder: number; status: string; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; executionMetrics?: ExecutionMetrics | null; test: { name: string } }>;
 }
 
 export interface Environment {
@@ -460,6 +496,7 @@ export interface Test {
   device?: string | null;
   environmentId?: string | null;
   useProjectAuthentication: boolean;
+  resourceGuard?: ResourceGuard | null;
   steps: Step[];
   testData: TestDataCase[];
   projectId: string;
@@ -477,6 +514,7 @@ export interface TestRun {
   error?: string;
   tracePath?: string;
   traceUnavailableReason?: string | null;
+  executionMetrics?: ExecutionMetrics | null;
   dataCaseName?: string | null;
   dataCaseIndex?: number | null;
   dataCaseVariables?: Record<string, unknown> | null;

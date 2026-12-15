@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../prisma';
 import { decryptProjectVariableValue, decryptRunVariablesSnapshot, encryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { generateTestDataValue } from '../services/test-data-generators';
@@ -30,7 +31,20 @@ export async function prepareRunVariableSnapshot(runId: string) {
     include: { test: { include: { project: { include: { variables: true } } } }, environment: true }
   });
   if (!run) throw new Error(`TestRun ${runId} not found.`);
-  if (run.variablesSnapshot) return;
+  const executionSnapshot = {
+    url: run.test.url,
+    steps: run.test.steps,
+    device: run.test.device,
+    useProjectAuthentication: run.test.useProjectAuthentication,
+    resourceGuard: run.test.resourceGuard
+  };
+  if (run.variablesSnapshot) {
+    if (!run.executionSnapshot) await prisma.testRun.updateMany({
+      where: { id: runId, status: 'PENDING', executionSnapshot: { equals: Prisma.DbNull } },
+      data: { executionSnapshot }
+    });
+    return;
+  }
 
   const runInputsSnapshot = run.runInputsSnapshot
     ? decryptRunVariablesSnapshot(run.runInputsSnapshot) as { runInputs?: Record<string, unknown>; secretNames?: string[] }
@@ -91,9 +105,10 @@ export async function prepareRunVariableSnapshot(runId: string) {
     secretNames: [...new Set([...secretNames, ...(runInputsSnapshot.secretNames ?? [])])],
     sources
   });
-  await prisma.testRun.update({
-    where: { id: run.id },
+  await prisma.testRun.updateMany({
+    where: { id: run.id, status: 'PENDING', variablesSnapshot: null },
     data: {
+      executionSnapshot,
       variablesSnapshot: completeSnapshot,
       ...(run.dataCaseVariables === null ? {} : { dataCaseVariables: safeDataCaseVariables as object })
     }
@@ -125,7 +140,9 @@ export async function enqueueTestRun(run: QueueableRun) {
       environmentId: run.environmentId ?? undefined
     },
     {
-      jobId: buildTestRunJobId(run.id)
+      jobId: buildTestRunJobId(run.id),
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1_000 }
     }
   );
 }
