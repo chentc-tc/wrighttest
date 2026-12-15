@@ -46,8 +46,7 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   api,
-  createTest,
-  getTest,
+  cloneTest,
   createChannel,
   createEnvironment,
   createSchedule,
@@ -1319,8 +1318,6 @@ export default function ProjectPage() {
     await load();
   };
 
-  const duplicateCheckName = (name: string) => `${name} Copy`;
-
   const openCheck = (testId: string) => {
     navigate(`/tests/${testId}/edit`, { state: { fromProjectId: shellProject.id } });
   };
@@ -1412,13 +1409,7 @@ export default function ProjectPage() {
 
   const handleDuplicateCheck = async (check: ProjectCheck) => {
     try {
-      const created = await createTest(projectId!, {
-        name: `${check.name} Copy`,
-        url: check.url,
-        device: check.device ?? undefined,
-        moduleId: check.moduleId,
-        steps: (await getTest(check.id)).steps
-      });
+      const created = await cloneTest(check.id);
       message.success(t('project.checkDuplicated'));
       navigate(`/tests/${created.id}/edit`);
     } catch {

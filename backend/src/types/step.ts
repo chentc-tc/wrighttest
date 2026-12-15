@@ -11,6 +11,8 @@ export function isBrowserAssertion(action: string): action is BrowserAssertionAc
 }
 
 export interface Step {
+  fileName?: string;
+  mimeType?: string;
   failureMode?: FailureMode;
   action:
     | 'goto'
@@ -18,6 +20,7 @@ export interface Step {
     | 'fill'
     | 'press'
     | 'keyboardPress'
+  | 'hover' | 'scroll' | 'uploadFile' | 'download' | 'switchTab' | 'closeTab' | 'waitForResponse' | 'waitForURL' | 'handleDialog' | 'switchFrame'
     | 'selectOption'
     | 'assertVisible'
     | 'assertHidden'

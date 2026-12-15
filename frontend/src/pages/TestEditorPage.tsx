@@ -155,6 +155,20 @@ function validateRequiredStepFields(step: Step, t: (key: string) => string): Ste
         return { message: t('step.validation.urlRequired'), value: t('step.validation.urlRequired') };
       }
       return null;
+    case 'uploadFile':
+      if (!step.fileName?.trim() || !step.value) return { message: t('step.uploadHint') };
+      if (!step.selector?.trim()) return { message: t('step.validation.targetRequired') };
+      return null;
+    case 'scroll':
+      return /^-?\d{1,5},-?\d{1,5}$/.test(step.value ?? '') ? null : { message: t('step.action.scroll') };
+    case 'switchTab':
+    case 'closeTab':
+      return /^\d{1,3}$/.test(step.value ?? '') ? null : { message: t('step.action.' + step.action) };
+    case 'waitForURL':
+    case 'waitForResponse':
+      return step.value?.trim() ? null : { message: t('step.urlFragment') };
+    case 'download':
+    case 'hover':
     case 'click':
     case 'waitForSelector':
     case 'assertVisible':

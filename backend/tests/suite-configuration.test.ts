@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import { validateSuiteConfiguration, type SuiteExecutionConfig } from '../src/services/suite-runner';
+import { failedRunPlan, validateSuiteConfiguration, type SuiteExecutionConfig } from '../src/services/suite-runner';
+import { applyOperations } from '../src/routes/check-edits';
 import { VariableContext } from '../src/utils/variable-context';
 import { testQueue } from '../src/queue/queue';
 import redis from '../src/redis';
@@ -23,6 +24,32 @@ const base: SuiteExecutionConfig = {
   ],
   dataCaseIndexes: {}
 };
+
+test('failed reruns preserve transitive inputs and drop unrelated selections without changing the source', () => {
+  const original: SuiteExecutionConfig = { ...base, orderedTestIds: ['other', ...base.orderedTestIds],
+    dataCaseIndexes: { other: 0, verify: 2 }, optimization: { reuse: 'PAGE', maxConcurrency: 1, resourceGroups: { other: 'a', create: 'b' } } };
+  const plan = failedRunPlan(original, ['delete']);
+  assert.deepEqual(plan.dependencies, ['create', 'verify']);
+  assert.deepEqual(plan.executionConfig.orderedTestIds, base.orderedTestIds);
+  assert.deepEqual(plan.executionConfig.dataCaseIndexes, { verify: 2 });
+  assert.deepEqual(plan.executionConfig.optimization?.resourceGroups, { create: 'b' });
+  assert.deepEqual(plan.executionConfig.mappings, base.mappings);
+  assert.deepEqual(failedRunPlan({ ...original, mappings: [] }, ['verify']).executionConfig.orderedTestIds, ['verify']);
+  assert.equal(original.orderedTestIds.length, 4);
+});
+
+test('ordered edits use final move indexes and do not mutate the source', () => {
+  const source = [{ action: 'click' as const, selector: '#a' }, { action: 'click' as const, selector: '#b' }];
+  const steps = applyOperations(source, [
+    { op: 'insert', index: 2, step: { action: 'click', selector: '#c' } },
+    { op: 'move', index: 0, to: 2 }, { op: 'remove', index: 1 },
+    { op: 'replace', index: 0, step: { action: 'assertVisible', selector: '#d' } }
+  ]);
+  assert.deepEqual(steps.map(s => s.selector), ['#d', '#a']);
+  assert.deepEqual(source.map(s => s.selector), ['#a', '#b']);
+  assert.throws(() => applyOperations(source, [{ op: 'move', index: 0, to: 2 }]), /Destination/);
+  assert.throws(() => applyOperations(source, [{ op: 'remove', index: 2 }]), /range/);
+});
 
 test('validates ordered handoff mappings and declared step outputs', () => {
   assert.doesNotThrow(() => validateSuiteConfiguration({ executionMode: 'SEQUENTIAL', testIds: base.orderedTestIds, config: base, tests: checks }));

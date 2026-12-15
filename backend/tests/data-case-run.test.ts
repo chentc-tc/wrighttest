@@ -11,6 +11,7 @@ import {
 } from '../src/queue/batch-sequencer';
 import { runRoutes } from '../src/routes/runs';
 import { suiteRoutes } from '../src/routes/suites';
+import { guardedDeletionRoutes } from '../src/routes/guarded-deletion';
 import { mergeRuntimeVariables } from '../src/utils/runtime-variables';
 import { decryptRunVariablesSnapshot } from '../src/services/project-variable-crypto';
 
@@ -23,6 +24,7 @@ async function buildApp(userId: string, email: string) {
 
   await app.register(runRoutes);
   await app.register(suiteRoutes);
+  await app.register(guardedDeletionRoutes);
   return app;
 }
 
@@ -76,6 +78,68 @@ function dataCases() {
     }
   ];
 }
+
+test('suite membership, history and guarded deletion respect roles and references', async () => {
+  const { user, project } = await createProjectAccess();
+  const app = await buildApp(user.id, user.email);
+  const projectId = project.id;
+  try {
+    const base = { projectId, url: 'https://fixture.test' };
+    const a = await prisma.test.create({ data: { ...base, name: 'A', testData: dataCases(), steps: [{ action: 'captureValue', saveAs: 'ITEM' }] } });
+    const b = await prisma.test.create({ data: { ...base, name: 'B' } });
+    const optimization = { maxConcurrency: 1, reuse: 'PAGE', resourceGroups: { [a.id]: 'first', [b.id]: 'second' } };
+    const suite = await prisma.suite.create({ data: {
+      projectId, name: 'Ordered', testIds: [a.id, b.id], executionMode: 'SEQUENTIAL',
+      executionConfig: { orderedTestIds: [a.id, b.id], dataCaseIndexes: { [a.id]: 0 }, optimization,
+        mappings: [{ sourceTestId: a.id, targetTestId: b.id, outputVariable: 'ITEM', targetVariable: 'ID', required: true }] }
+    } });
+    const suitePath = '/suites/' + suite.id;
+    const remove = (url: string) => app.inject({ method: 'DELETE', url });
+    const deleteA = () => remove('/tests/' + a.id + '/unreferenced');
+    const deleteSuite = () => remove(suitePath + '/unreferenced');
+    const setRole = (role: 'VIEWER' | 'EDITOR') => prisma.projectMember.updateMany({ where: { projectId, userId: user.id }, data: { role } });
+    await setRole('VIEWER');
+    assert.deepEqual((await app.inject(suitePath)).json().executionConfig.optimization, optimization);
+    assert.equal((await deleteA()).statusCode, 403);
+    assert.equal((await deleteSuite()).statusCode, 403);
+    assert.equal((await remove(suitePath + '/checks/' + a.id)).statusCode, 403);
+    await setRole('EDITOR');
+    assert.equal((await deleteA()).statusCode, 409);
+    const patch = await app.inject({ method: 'PATCH', url: suitePath, payload: { executionConfig: { optimization: { maxConcurrency: 3 } } } });
+    assert.deepEqual(patch.json().executionConfig.optimization, { ...optimization, maxConcurrency: 3 });
+    const removed = await remove(suitePath + '/checks/' + a.id);
+    assert.equal(removed.statusCode, 200, removed.body);
+    assert.deepEqual((await app.inject(suitePath)).json().executionConfig, {
+      orderedTestIds: [b.id], mappings: [], dataCaseIndexes: {},
+      optimization: { maxConcurrency: 3, reuse: 'PAGE', resourceGroups: { [b.id]: 'second' } }
+    });
+    assert.equal((await remove(suitePath + '/checks/' + b.id)).statusCode, 409);
+    const env = await prisma.environment.create({ data: { projectId, name: 'isolated' } });
+    const auth = await prisma.projectAuthState.create({ data: { projectId, environmentId: env.id, authCheckId: a.id } });
+    assert.equal((await deleteA()).statusCode, 409);
+    await prisma.projectAuthState.delete({ where: { id: auth.id } });
+    const schedule = await prisma.schedule.create({ data: { projectId, name: 'fixture', cron: '0 0 * * *', suiteId: suite.id, enabled: false } });
+    assert.equal((await deleteSuite()).statusCode, 409);
+    await prisma.schedule.update({ where: { id: schedule.id }, data: { suiteId: null, testId: a.id } });
+    assert.equal((await deleteA()).statusCode, 409);
+    await prisma.schedule.delete({ where: { id: schedule.id } });
+    const run = await prisma.testRun.create({ data: { testId: a.id } });
+    assert.equal((await deleteA()).statusCode, 409);
+    await prisma.testRun.update({ where: { id: run.id }, data: { status: 'PASSED' } });
+    assert.equal((await deleteA()).statusCode, 204);
+    const suiteRun = await prisma.suiteRun.create({ data: { projectId, suiteId: suite.id, suiteName: suite.name, executionMode: 'SEQUENTIAL', configSnapshot: {} } });
+    assert.equal((await deleteSuite()).statusCode, 409);
+    const history = '/projects/' + projectId + '/suite-runs?suiteId=';
+    assert.equal((await app.inject(history + suite.id)).json()[0].id, suiteRun.id);
+    assert.deepEqual((await app.inject(history + 'missing')).json(), []);
+    await prisma.suiteRun.update({ where: { id: suiteRun.id }, data: { status: 'FAILED' } });
+    assert.equal((await deleteSuite()).statusCode, 204);
+    assert.ok(await prisma.test.findUnique({ where: { id: b.id } }));
+  } finally {
+    await app.close();
+    await cleanup(projectId, user.id);
+  }
+});
 
 test('manual run API validates dataCaseIndex and stores selected case snapshot', async () => {
   const { user, project } = await createProjectAccess();

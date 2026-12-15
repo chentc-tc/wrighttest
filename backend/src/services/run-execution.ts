@@ -8,7 +8,7 @@ import type { SuiteExecutionConfig } from './suite-runner';
 
 export const PERMIT_STALE_MS = 30_000;
 export const RUN_TIMEOUT_MS = 10 * 60_000;
-const WRITE_ACTIONS = new Set(['click', 'fill', 'press', 'keyboardPress', 'selectOption']);
+const WRITE_ACTIONS = new Set(['click', 'fill', 'press', 'keyboardPress', 'selectOption', 'uploadFile', 'download', 'hover', 'scroll']);
 
 export type ManagedTarget = ResourceGuard & { id: string; url: string; writePrefix: string; readinessUrl?: string; accountId?: string };
 export type ExecutionCheck = Pick<Test, 'url' | 'steps' | 'device' | 'useProjectAuthentication' | 'resourceGuard'>;
@@ -32,7 +32,7 @@ export function resolveManagedTarget(check: ExecutionCheck, variables: VariableC
       new URL(resolveBrowserUrl(variables.interpolate(steps[0].value))).href !== url.href) {
     throw new Error('Resource guard requires an initial navigation to the configured Check URL.');
   }
-  if (steps.slice(1).some(step => ['goto', 'httpRequest', 'executeSql', 'assertDatabaseResult'].includes(step.action) || step.options?.followPopup)) {
+  if (steps.slice(1).some(step => ['goto', 'switchTab', 'closeTab', 'switchFrame', 'httpRequest', 'executeSql', 'assertDatabaseResult'].includes(step.action) || step.options?.followPopup)) {
     throw new Error('Resource-guarded Checks support a single target page and browser actions.');
   }
   const writePrefix = guard.writePath.replaceAll(`{{${guard.variable}}}`, id.data).replace(/\/$/, '');

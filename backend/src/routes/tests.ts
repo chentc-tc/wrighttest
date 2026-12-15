@@ -126,7 +126,7 @@ export async function testRoutes(fastify: FastifyInstance) {
     return test;
   });
 
-  fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/tests', async (req, reply) => {
+  fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/tests', { bodyLimit: 7 * 1024 * 1024 }, async (req, reply) => {
     const result = CreateTestSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: checkValidationError(result.error) });
@@ -164,7 +164,7 @@ export async function testRoutes(fastify: FastifyInstance) {
     return reply.status(201).send(test);
   });
 
-  fastify.patch<{ Params: { id: string } }>('/tests/:id', async (req, reply) => {
+  fastify.patch<{ Params: { id: string } }>('/tests/:id', { bodyLimit: 7 * 1024 * 1024 }, async (req, reply) => {
     const result = UpdateTestSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: checkValidationError(result.error) });
@@ -236,7 +236,7 @@ export async function testRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.post('/tests/validate', async (req, reply) => {
+  fastify.post('/tests/validate', { bodyLimit: 7 * 1024 * 1024 }, async (req, reply) => {
     const result = ValidateStepsSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: checkValidationError(result.error) });

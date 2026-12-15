@@ -30,6 +30,7 @@ import {
 } from '../services/auth-state';
 import { executeDatabaseStep, openDatabaseConnection, type SqlExecutionSummary, type SqlSession } from '../services/database-connections';
 import { executeHttpRequest, type HttpExecutionSummary } from '../services/http-request';
+import { browserRuntime, extendedActions } from '../services/browser-actions';
 import { captureBrowserValue } from '../services/value-capture';
 import { isResultScreenshot, renderStepResult } from '../services/step-result-screenshot';
 import { generateTestDataValue, isSecretGeneratorStep } from '../services/test-data-generators';
@@ -190,6 +191,7 @@ async function runSingleTargetAction(
 }
 
 type RunStepResult = {
+  browserEvidence?: Record<string, unknown>;
   index: number;
   action: Step['action'];
   target: string;
@@ -441,6 +443,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
     const onCrash = (target: Page) => {
       if (target === executionPage) interrupt('Browser page crashed.');
     };
+    const runtime = browserRuntime(context);
     const watchPage = (target: Page) => target.on('crash', onCrash);
     watchPage(page);
     context.on('page', watchPage);
@@ -455,6 +458,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
     };
     context.on('response', onResponse);
     detachListeners = () => {
+      runtime.dispose();
       context?.off('response', onResponse);
       context?.off('page', watchPage);
       context?.pages().forEach(p => p.off('crash', onCrash));
@@ -476,6 +480,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       let httpSummary: HttpExecutionSummary | undefined;
       let generatedSummary: RunStepResult['generated'];
       let capturedSummary: RunStepResult['captured'];
+      let browserEvidence: RunStepResult['browserEvidence'];
 
       await prisma.testRun.update({
         where: { id: testRunId },
@@ -496,6 +501,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       try {
         await checkPermit();
         ensureActive();
+        // 真正进入下一步后才标记软断言已继续，避免末步失败或运行中断时误报。
         if (previous?.status === 'failed' && previous.failureMode === 'continue') previous.continued = true;
         step = variableContext.resolveStep(rawStep, index);
         const requirementIssue = validateStepRequirements(step);
@@ -513,7 +519,15 @@ async function runTest(job: Job<TestJobData>, token?: string) {
         }
 
         const action = step.action;
-        if (isBrowserAssertion(action)) {
+        if (['goto','click','press','keyboardPress','selectOption','fill','uploadFile'].includes(action)) runtime.resetResponses();
+        if (extendedActions.has(action)) {
+          const { page: next, ...evidence } = await runtime.run(page, step);
+          if (Object.keys(evidence).length) browserEvidence = evidence;
+          if (next) {
+            page = next;
+            executionPage = runtime.raw(page);
+          }
+        } else if (isBrowserAssertion(action)) {
           comparison = await runBrowserAssertion(page, { ...step, action }, variableContext, sensitiveFills);
         } else switch (action) {
           case 'generateData': {
@@ -658,6 +672,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
           default:
             throw new Error(`Unsupported action: ${step.action}`);
         }
+        if (action !== 'handleDialog' || index === steps.length - 1) await runtime.finish();
         ensureActive();
       } catch (error) {
         if (Date.now() >= deadline) interrupt(timeoutMessage);
@@ -705,6 +720,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
         stepResults.push({
           index,
           action: step.action,
+          ...(browserEvidence ? { browserEvidence } : {}),
           ...(step.action === 'fill' ? { sensitiveFill } : {}),
           ...comparison,
           ...(rawBrowserEvidence() && step.action === 'fill' ? { inputValue: step.value } : {}),
@@ -805,6 +821,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
 
     try {
       detachListeners?.();
+      // 复用页面前必须验证资源已恢复，并保留本次运行独立的 Trace。
       const keepPage = managed && reuseKey && !runError && !interrupted && tracePath && cleanup === 'verified'
         && await keepParkedPage(reuseKey, testRunId, managed);
       if (!keepPage) {
@@ -891,6 +908,10 @@ async function runTest(job: Job<TestJobData>, token?: string) {
   if (runError || firstSoftFailure) {
     throw new UnrecoverableError(errorMessage(runError ?? firstSoftFailure));
   }
+}
+
+export function workerRunning() {
+  return Boolean(testWorker?.isRunning() && !testWorker.isPaused());
 }
 
 export async function startTestWorker() {

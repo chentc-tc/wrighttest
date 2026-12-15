@@ -368,6 +368,9 @@ export const createTest = (
   data: TestPayload
 ) => api.post<Test>(`/projects/${projectId}/tests`, data).then((r) => r.data);
 
+export const cloneTest = (id: string) =>
+  api.post<Pick<Test, 'id' | 'name'>>(`/tests/${encodeURIComponent(id)}/clone`, {}).then(r => r.data);
+
 export const updateTest = (id: string, data: Partial<TestPayload>) =>
   api.patch<Test>(`/tests/${id}`, data).then((r) => r.data);
 

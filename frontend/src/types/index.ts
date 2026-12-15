@@ -8,6 +8,7 @@ export type StepAction =
   | 'fill'
   | 'press'
   | 'keyboardPress'
+  | 'hover' | 'scroll' | 'uploadFile' | 'download' | 'switchTab' | 'closeTab' | 'waitForResponse' | 'waitForURL' | 'handleDialog' | 'switchFrame'
   | 'selectOption'
   | 'assertVisible'
   | 'assertHidden'
@@ -25,6 +26,8 @@ export type StepAction =
   | 'httpRequest';
 
 export interface Step {
+  fileName?: string;
+  mimeType?: string;
   failureMode?: 'stop' | 'continue';
   action: StepAction;
   generator?: 'username' | 'email' | 'password' | 'uuid' | 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'pattern';
@@ -543,6 +546,7 @@ export interface TestRun {
   stepResults?: Array<{
     index: number;
     action: StepAction;
+    browserEvidence?: Record<string, unknown>;
     target: string;
     inputValue?: string;
     status: 'passed' | 'failed';

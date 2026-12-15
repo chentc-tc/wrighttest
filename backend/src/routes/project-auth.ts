@@ -4,6 +4,7 @@ import { z } from 'zod';
 import prisma from '../prisma';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { deleteAuthStateArtifact, failAuthRefresh } from '../services/auth-state';
+import { authStateStorage, hasAuthenticationMaterial } from '../services/auth-state-storage';
 import type { Step } from '../types/step';
 import {
   getAuthUser,
@@ -66,7 +67,13 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
         orderBy: { createdAt: 'asc' }
       });
 
-      return profiles.map(serializeAuthProfile);
+      return Promise.all(profiles.map(async profile => {
+        const state = profile.storageKey ? await authStateStorage.get(profile.storageKey).catch(() => null) : null;
+        const expiries = state?.cookies.map(cookie => cookie.expires).filter(time => time > Date.now() / 1000) ?? [];
+        const usable = Boolean(state && hasAuthenticationMaterial({ ...state, cookies: state.cookies.filter(c => c.expires <= 0 || c.expires > Date.now() / 1000) }));
+        return { ...serializeAuthProfile(profile), hasUsableState: usable,
+          nextCookieExpiry: expiries.length ? new Date(Math.min(...expiries) * 1000).toISOString() : null };
+      }));
     }
   );
 

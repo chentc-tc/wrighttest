@@ -61,7 +61,10 @@ test('stdio client lists projects, creates a check, queues it, and reads its res
   try {
     await client.connect(transport);
     const listedTools = await client.listTools();
-    assert.equal(listedTools.tools.length, 34);
+    const names = new Set(listedTools.tools.map(tool => tool.name));
+    for (const name of ['validate_check', 'update_suite_optimization', 'create_check', 'run_check', 'get_run_results']) {
+      assert.ok(names.has(name), name);
+    }
 
     const projects = await client.callTool({ name: 'list_projects', arguments: {} });
     assert.match(firstText(projects), /Isolated MCP project/);

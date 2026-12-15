@@ -1,3 +1,4 @@
+import { validateBrowserAction } from '../services/browser-actions';
 import type { Step } from '../types/step';
 
 const ASSERTION_ACTIONS = new Set<Step['action']>([
@@ -35,6 +36,8 @@ export function hasAssertionSteps(steps: Step[]) {
 }
 
 export function validateStepRequirements(step: Step): StepRequirementIssue | null {
+  const issue = validateBrowserAction(step);
+  if (issue) return buildIssue({ value: issue });
   if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') {
     if (!step.databaseConnectionId?.trim()) {
       return { message: required('Database connection'), fields: { value: required('Database connection') } };

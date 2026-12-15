@@ -5,6 +5,19 @@ import { chromium, type BrowserServer } from 'playwright';
 import { acquireBrowser, closeExecutionBrowsers } from '../src/services/execution-browser';
 import { planExecution, resolveManagedTarget, summarizeOverlap } from '../src/services/run-execution';
 import { VariableContext } from '../src/utils/variable-context';
+import { mergeSuiteOptimization, suiteOptimizationPatchSchema } from '../src/schemas/execution.schema';
+
+test('suite optimization patches preserve omitted fields and allow explicit resets', () => {
+  const current = { maxConcurrency: 2, reuse: 'PAGE' as const, resourceGroups: { a: 'shared', b: 'shared' } };
+  const patch = suiteOptimizationPatchSchema.parse({ maxConcurrency: 4 });
+  assert.deepEqual(mergeSuiteOptimization(current, patch), { ...current, maxConcurrency: 4 });
+  assert.deepEqual(mergeSuiteOptimization(undefined, patch), { maxConcurrency: 4, reuse: 'OFF', resourceGroups: {} });
+  assert.deepEqual(mergeSuiteOptimization(current, { reuse: 'OFF' }), { ...current, reuse: 'OFF' });
+  assert.deepEqual(mergeSuiteOptimization(current, { resourceGroups: {} }), { ...current, resourceGroups: {} });
+  assert.deepEqual(mergeSuiteOptimization(current, undefined), current);
+  assert.equal(mergeSuiteOptimization(current, null), undefined);
+  assert.throws(() => suiteOptimizationPatchSchema.parse({ maxConcurrency: 17 }));
+});
 
 const url = 'https://fixture.example.test/records/{{RECORD_ID}}';
 const check = {

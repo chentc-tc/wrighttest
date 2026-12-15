@@ -404,9 +404,11 @@ The built-in English and Russian catalogs are checked by `npm run i18n:check`. E
 
 ## 🔌 MCP Server
 
+[WrightTest MCP 中文使用手册（84 个工具、操作示例与故障排查）](./docs/mcp-server.zh-CN.md)
+
 WrightTest provides a local stdio MCP server. It calls the local or remote WrightTest API using a personal token. The backend enforces project permissions and runs browser sessions.
 
-See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 34 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
+See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 84 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
 
 ## 🖥 Devices
 

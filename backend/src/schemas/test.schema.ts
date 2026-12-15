@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isBrowserAssertion } from '../types/step';
 import { resourceGuardSchema } from './execution.schema';
+import { validateBrowserAction } from '../services/browser-actions';
 import { GENERATORS, validateGeneratorOptions } from '../services/test-data-generators';
 
 const TEST_DATA_CASE_LIMIT = 100;
@@ -131,7 +132,7 @@ export const StepSchema = z.object({
     'click',
     'fill',
     'press',
-    'keyboardPress',
+    'keyboardPress', 'hover', 'scroll', 'uploadFile', 'download', 'switchTab', 'closeTab', 'waitForResponse', 'waitForURL', 'handleDialog', 'switchFrame',
     'selectOption',
     'assertVisible',
     'assertHidden',
@@ -148,6 +149,8 @@ export const StepSchema = z.object({
     'captureValue'
     ,'httpRequest'
   ]),
+  fileName: z.string().max(200).optional(),
+  mimeType: z.string().max(128).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
   failureMode: z.enum(['stop', 'continue']).optional(),
   generator: z.enum(GENERATORS).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
@@ -190,6 +193,8 @@ export const StepSchema = z.object({
     })
     .optional()
 }).superRefine((step, ctx) => {
+  const browserIssue = validateBrowserAction(step);
+  if (browserIssue) ctx.addIssue({ code: 'custom', message: browserIssue, path: ['value'] });
   if (step.failureMode === 'continue' && !isBrowserAssertion(step.action)) {
     ctx.addIssue({ code: 'custom', message: 'Only browser assertions can continue on failure', path: ['failureMode'] });
   }

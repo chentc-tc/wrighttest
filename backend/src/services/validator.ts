@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Step } from '../types/step';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { resolveLocator } from '../utils/locator';
+import { browserRuntime, extendedActions } from './browser-actions';
 import { hasUnresolvedVariables, interpolateStep } from '../utils/interpolate';
 import { resolveDeviceConfig } from '../utils/devices';
 import { getBrowserName, launchChromium } from '../utils/browser';
@@ -103,6 +104,7 @@ export async function validateSteps(
   });
   try {
     let page = await newProjectPage(context, headers);
+    const runtime = browserRuntime(context);
     console.log(`[Validator] Using ${getBrowserName()}`);
     // A later capture may prove sensitive; do not create validation artifacts for capture flows.
     if (!steps.some((step) => step.action === 'captureValue' || step.action === 'httpRequest')) {
@@ -117,6 +119,23 @@ export async function validateSteps(
 
     for (const [index, step] of steps.entries()) {
       const normalizedStep = interpolateStep(step, {});
+      if (index > 1 && steps[index - 2].action === 'handleDialog') await runtime.finish();
+      if (['goto','click','press','keyboardPress','selectOption','fill','uploadFile'].includes(step.action)) runtime.resetResponses();
+      if (extendedActions.has(step.action)) {
+        if (!pageKnown || [step.value, step.selector, step.expected].some(v => v && hasUnresolvedVariables(v))) {
+          results.push({ index, status: 'skipped', error: 'Target or variable unresolved' });
+          continue;
+        }
+        try {
+          const outcome = await runtime.run(page, normalizedStep);
+          if (outcome.page) page = outcome.page;
+          results.push({ index, status: 'ok', selector: step.selector });
+        } catch (error) {
+          results.push({ index, status: 'action_failed', error: summarizePlaywrightError(error) });
+          break;
+        }
+        continue;
+      }
 
       const requirementIssue = validateStepRequirements(step);
       if (requirementIssue) {
@@ -405,6 +424,7 @@ export async function validateSteps(
 
       results.push({ index, status: 'ok', selector: step.selector, resolvedCount: 1 });
     }
+    try { await runtime.finish(); } catch (error) { results.push({ index: steps.length - 1, status: 'action_failed', error: summarizePlaywrightError(error) }); }
   } finally {
     if (tracingStarted) {
       try {

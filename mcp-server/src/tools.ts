@@ -1,11 +1,15 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { jsonBody, redactStrings, WrightTestApi } from './api.js';
+import { compareRuns, failureAnalysis, suiteSummary, type SuiteReport } from './run-analysis.js';
 
 const browserAssertions = new Set(['assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount']);
 
-const StepSchema = z.object({
-  action: z.enum(['goto', 'click', 'fill', 'press', 'keyboardPress', 'selectOption', 'assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount', 'waitForSelector', 'executeSql', 'assertDatabaseResult', 'generateData', 'captureValue', 'httpRequest']),
+export const StepSchema = z.object({
+  action: z.enum(['goto', 'click', 'fill', 'press', 'keyboardPress', 'hover', 'scroll', 'uploadFile', 'download', 'switchTab', 'closeTab', 'waitForResponse', 'waitForURL', 'handleDialog', 'switchFrame', 'selectOption', 'assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount', 'waitForSelector', 'executeSql', 'assertDatabaseResult', 'generateData', 'captureValue', 'httpRequest']),
+  fileName: z.string().max(200).optional(),
+  mimeType: z.string().max(128).regex(/^[\w.+-]+\/[\w.+-]+$/).optional(),
   failureMode: z.enum(['stop', 'continue']).optional().describe('Browser assertion only: continue records a mismatch and continues, with a failed final run.'),
   generator: z.enum(['username', 'email', 'password', 'uuid', 'string', 'number', 'boolean', 'date', 'timestamp', 'pattern']).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
@@ -69,6 +73,19 @@ const SuiteOptimization = z.object({
   reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).optional(),
   resourceGroups: z.record(z.string(), z.string()).optional()
 }).strict();
+
+const SuiteFields = {
+  name: z.string().min(1).max(100).optional(),
+  executionMode: z.enum(['INDEPENDENT', 'SEQUENTIAL']).optional(),
+  optimization: SuiteOptimization.optional(),
+  orderedCheckIds: z.array(z.string().min(1)).min(1).optional(),
+  dataCaseIndexes: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  mappings: z.array(z.object({
+    sourceTestId: z.string().min(1), outputVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
+    targetTestId: z.string().min(1), targetVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
+    required: z.boolean().default(true), expectedType: z.enum(['string', 'number', 'boolean', 'json', 'null']).optional()
+  })).optional()
+};
 
 const CheckFields = {
   resourceGuard: ResourceGuard,
@@ -169,10 +186,11 @@ function checkView(check: Record<string, unknown>) {
   };
 }
 
-function safeRunPayload(run: RunPayload) {
+const secretName = /(pass(word)?|secret|token|api[_-]?key|authorization|auth[_-]?code|verification[_-]?code|otp|cookie|credential|private[_-]?key)/i;
+
+function safeRunPayload(run: RunPayload, api: WrightTestApi) {
   const environmentVariables = run.environment?.variables;
   const dataCaseVariables = run.dataCaseVariables;
-  const secretName = /(pass(word)?|secret|token|api[_-]?key|authorization|auth[_-]?code|verification[_-]?code|otp|cookie|credential|private[_-]?key)/i;
   const secrets = [environmentVariables, dataCaseVariables]
     .filter((value): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value)))
     .flatMap((variables) => Object.entries(variables)
@@ -197,7 +215,10 @@ function safeRunPayload(run: RunPayload) {
     }
   }
   const hasShortSecret = secrets.some((secret) => secret.length > 0 && secret.length < 3);
-  const browserLink = (artifact: string) => run.artifactPageBase ? new URL(artifact, run.artifactPageBase).href : undefined;
+  const gateway = new URL(api.absoluteUrl(''));
+  const pageBase = /^\/api\/?$/.test(gateway.pathname)
+    ? new URL('/runs/' + encodeURIComponent(run.id) + '/artifacts/', gateway).href : run.artifactPageBase;
+  const browserLink = (artifact: string) => pageBase ? new URL(artifact, pageBase).href : undefined;
   const images = Array.isArray(run.screenshots) ? run.screenshots.map((url, position) => ({
     index: run.screenshotIndices?.[position] ?? position, url
   })).filter(({ url }) => typeof url === 'string' && url.startsWith('/api/artifacts?ticket=')) : [];
@@ -231,6 +252,7 @@ function safeRunPayload(run: RunPayload) {
       actualUnavailableReason: hasShortSecret && typeof record.actual === 'string' ? 'Sensitive assertion evidence was withheld.' : record.actualUnavailableReason,
       continued: record.continued,
       screenshotOpenUrl: screenshotLinks.get(record.screenshot),
+      browserEvidence: record.browserEvidence,
       database: record.database && typeof record.database === 'object' ? record.database : undefined,
       http: httpRecord ? {
         method: httpRecord.method,
@@ -306,7 +328,325 @@ function safeRunPayload(run: RunPayload) {
   return { ...metadata, screenshots, trace };
 }
 
+const Id = z.string().min(1).refine(id => id !== '.' && id !== '..');
+const readOnly = { readOnlyHint: true };
+const destructive = { readOnlyHint: false, destructiveHint: true };
+const stepIndex = z.number().int().nonnegative();
+const edits = z.array(z.discriminatedUnion('op', [
+  z.strictObject({ op: z.literal('insert'), index: stepIndex, step: StepSchema }),
+  z.strictObject({ op: z.literal('replace'), index: stepIndex, step: StepSchema }),
+  z.strictObject({ op: z.literal('remove'), index: stepIndex }),
+  z.strictObject({ op: z.literal('move'), index: stepIndex, to: stepIndex })
+])).min(1).max(100);
+const expectedUpdatedAt = z.iso.datetime().describe('Exact updatedAt from get_check or search_checks.');
+const dryRun = z.boolean().optional().describe('Validate and preview without writing or queuing.');
+const stepHelp = 'Operations apply in order using zero-based indexes. Move uses the final destination index. Pre-run new business actions before saving.';
+
+async function analysisInput(api: WrightTestApi, id: string) {
+  const run = await api.request<RunPayload>('/runs/' + encodeURIComponent(id));
+  const safe = safeRunPayload({ ...run, rawBrowserEvidence: false }, api);
+  return { ...safe, testId: run.testId, dataCaseIndex: run.dataCaseIndex, environmentId: run.environmentId } as Parameters<typeof failureAnalysis>[0];
+}
+
+function testDataView(value: unknown, key = ''): unknown {
+  if (secretName.test(key)) return '[REDACTED]';
+  if (Array.isArray(value)) return value.map(entry => testDataView(entry));
+  if (!value || typeof value !== 'object') return value;
+  const cell = value as Record<string, unknown>;
+  if (cell.secret === true || cell.generator === 'password') return '[REDACTED]';
+  return Object.fromEntries(Object.entries(cell).map(([name, entry]) => [name, testDataView(entry, name)]));
+}
+
 export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
+  server.registerTool('get_platform_health', {
+    annotations: readOnly, description: 'Check backend, PostgreSQL, Redis and the local queue worker.', inputSchema: {}
+  }, async () => {
+    try { return result(await api.request('/health/platform')); } catch (error) { return fail(error); }
+  });
+  server.registerTool('get_auth_status', {
+    annotations: readOnly, description: 'Read project authentication status and refresh metadata without cookies or storage keys.',
+    inputSchema: { projectId: Id, environmentId: Id.optional() }
+  }, async ({ projectId, environmentId }) => {
+    try {
+      const profiles = await api.request<Record<string, unknown>[]>('/projects/' + encodeURIComponent(projectId) + '/authentication');
+      return result(profiles.filter(p => !environmentId || p.environmentId === environmentId).map(p => ({
+        environmentId: p.environmentId, enabled: p.enabled, authCheckId: p.authCheckId, status: p.status,
+        hasUsableState: p.hasUsableState, refreshedAt: p.refreshedAt, refreshedRunId: p.refreshedRunId,
+        nextCookieExpiry: p.nextCookieExpiry, lastError: p.lastError
+      })));
+    } catch (error) { return fail(error); }
+  });
+  server.registerTool('refresh_auth', {
+    description: 'Run the configured authentication Check. Use wait_for_run on testRunId and check get_auth_status afterwards.',
+    inputSchema: { projectId: Id, environmentId: Id }
+  }, async ({ projectId, environmentId }) => {
+    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/authentication/' + encodeURIComponent(environmentId) + '/refresh', { method: 'POST', body: '{}' })); }
+    catch (error) { return fail(error); }
+  });
+  server.registerTool('check_execution_readiness', {
+    annotations: readOnly, description: 'Check a saved Check for missing variables, setup, data, authentication and resource issues without execution.',
+    inputSchema: { checkId: Id, environmentId: Id.optional(), dataCaseIndex: stepIndex.optional() }
+  }, async ({ checkId, ...options }) => {
+    try { return result(await api.request('/tests/' + encodeURIComponent(checkId) + '/readiness', { method: 'POST', body: jsonBody(options) })); }
+    catch (error) { return fail(error); }
+  });
+  server.registerTool('validate_suite', {
+    annotations: readOnly, description: 'Validate saved membership, execution order, handoffs, data, variables and resource groups without queuing.',
+    inputSchema: { suiteId: Id, environmentId: Id.optional(), dataCaseIndexes: SuiteFields.dataCaseIndexes }
+  }, async ({ suiteId, ...options }) => {
+    try { return result(await api.request('/suites/' + encodeURIComponent(suiteId) + '/validate', { method: 'POST', body: jsonBody(options) })); }
+    catch (error) { return fail(error); }
+  });
+  server.registerTool('list_resource_blocks', {
+    annotations: readOnly, description: 'List blocked or stale execution permits. Project Owner only.', inputSchema: { projectId: Id }
+  }, async ({ projectId }) => {
+    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/resource-blocks')); }
+    catch (error) { return fail(error); }
+  });
+  server.registerTool('get_run_batch', {
+    annotations: readOnly, description: 'Read case counts and ordered child runs of a data-driven batch.', inputSchema: { batchId: Id }
+  }, async ({ batchId }) => {
+    try { return result(await api.request('/run-batches/' + encodeURIComponent(batchId))); }
+    catch (error) { return fail(error); }
+  });
+  server.registerTool('wait_for_batch', {
+    annotations: readOnly, description: 'Poll a batch until terminal or timeout. Timeout returns the latest batch without cancelling it.',
+    inputSchema: { batchId: Id, timeoutMs: z.number().int().min(1).max(120000).default(30000), pollIntervalMs: z.number().int().min(250).max(10000).default(1000) }
+  }, async ({ batchId, timeoutMs, pollIntervalMs }, { signal }) => {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const stop = AbortSignal.any([timeout, signal]);
+    let batch: { status: string } | undefined;
+    try {
+      while (true) {
+        batch = await api.request<{ status: string }>('/run-batches/' + encodeURIComponent(batchId), { signal: stop });
+        if (['PASSED', 'FAILED', 'CANCELLED'].includes(batch.status)) return result({ timedOut: false, status: batch.status, batch });
+        await delay(pollIntervalMs, undefined, { signal: stop });
+      }
+    } catch (error) {
+      if (timeout.aborted && !signal.aborted) return result({ timedOut: true, batchId, status: batch?.status, batch });
+      return fail(error);
+    }
+  });
+  server.registerTool('search_checks', {
+    annotations: readOnly, description: 'Filter by partial name, moduleId (null for unassigned), or keyword in name, URL, module, action and selector. Never searches filled values.',
+    inputSchema: { projectId: Id, name: z.string().optional(), moduleId: Id.nullable().optional(), keyword: z.string().optional(),
+      offset: stepIndex.default(0), limit: z.number().int().min(1).max(100).default(50) }
+  }, async ({ projectId, name, moduleId, keyword, offset, limit }) => {
+    try {
+      const base = '/projects/' + encodeURIComponent(projectId);
+      type Row = { id: string; name: string; url: string; moduleId: string | null; updatedAt: string; steps: { action: string; selector?: string }[] };
+      const [rows, catalog] = await Promise.all([api.request<Row[]>(base + '/tests'),
+        api.request<{ modules: { id: string; name: string }[] }>(base + '/catalog')]);
+      const modules = new Map(catalog.modules.map(m => [m.id, m.name]));
+      const needle = keyword?.trim().toLowerCase();
+      const matches = rows.filter(row => {
+        if (moduleId !== undefined && row.moduleId !== moduleId) return false;
+        if (name && !row.name.toLowerCase().includes(name.trim().toLowerCase())) return false;
+        return !needle || [row.name, row.url, modules.get(row.moduleId ?? ''), ...row.steps.flatMap(s => [s.action, s.selector])]
+          .some(text => text?.toLowerCase().includes(needle));
+      });
+      return result({ total: matches.length, offset, checks: matches.slice(offset, offset + limit).map(row => ({
+        id: row.id, name: row.name, moduleId: row.moduleId, moduleName: modules.get(row.moduleId ?? ''),
+        stepsCount: row.steps.length, updatedAt: row.updatedAt
+      })) });
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('batch_create_checks', {
+    description: 'Atomically create up to 50 Checks in one project. Include an observed preRunEvidence note or reference for each. No automatic business actions. Duplicate names in one module are rejected.',
+    inputSchema: { projectId: Id, dryRun, checks: z.array(z.strictObject({
+      ...UpdateCheckFields, name: CheckFields.name, url: CheckFields.url, steps: CheckFields.steps,
+      preRunEvidence: z.string().trim().min(1).max(2000)
+    })).min(1).max(50) }
+  }, async ({ projectId, ...payload }) => {
+    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/tests/batch-create', { method: 'POST', body: jsonBody(payload) })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('batch_update_checks', {
+    annotations: destructive, description: 'Apply common changes or step operations atomically to up to 50 Checks. Preview with dryRun. ' + stepHelp,
+    inputSchema: { projectId: Id, dryRun, checks: z.array(z.strictObject({ checkId: Id, expectedUpdatedAt })).min(1).max(50),
+      operations: edits.optional(), changes: z.strictObject(UpdateCheckFields).omit({ steps: true }).optional() }
+  }, async ({ projectId, ...payload }) => {
+    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/tests/batch-update', { method: 'PATCH', body: jsonBody(payload) })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('clone_check', {
+    description: 'Copy a Check within its project, including test data, authentication setting, environment, device, resource guard and steps. Optional name and module override.',
+    inputSchema: { checkId: Id, name: UpdateCheckFields.name, moduleId: UpdateCheckFields.moduleId }
+  }, async ({ checkId, ...payload }) => {
+    try { return result(await api.request('/tests/' + encodeURIComponent(checkId) + '/clone', { method: 'POST', body: jsonBody(payload) })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('patch_check_steps', {
+    annotations: destructive, description: 'Insert, replace, move or remove selected steps without submitting the complete array. ' + stepHelp,
+    inputSchema: { checkId: Id, expectedUpdatedAt, operations: edits, dryRun }
+  }, async ({ checkId, ...payload }) => {
+    try { return result(await api.request('/tests/' + encodeURIComponent(checkId) + '/steps', { method: 'PATCH', body: jsonBody(payload) })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('analyze_run_failure', {
+    annotations: readOnly, description: 'Summarize failed steps, comparisons, continuation and safe evidence links.',
+    inputSchema: { runId: Id }
+  }, async ({ runId }) => {
+    try { return result(failureAnalysis(await analysisInput(api, runId))); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('compare_runs', {
+    annotations: readOnly, description: 'Compare two runs by executed step index and action. Positive duration deltas mean slower.',
+    inputSchema: { beforeRunId: Id, afterRunId: Id }
+  }, async ({ beforeRunId, afterRunId }) => {
+    try {
+      const [before, after] = await Promise.all([analysisInput(api, beforeRunId), analysisInput(api, afterRunId)]);
+      return result(compareRuns(before, after));
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('rerun_failed_checks', {
+    description: 'Queue failed suite members with current Check definitions and original suite settings. Use dryRun to inspect prerequisites. includeDependencies explicitly permits replaying mapped prerequisite Checks.',
+    inputSchema: { suiteRunId: Id, dryRun, includeDependencies: z.boolean().optional() }
+  }, async ({ suiteRunId, ...payload }) => {
+    try { return result(await api.request('/suite-runs/' + encodeURIComponent(suiteRunId) + '/rerun-failed', { method: 'POST', body: jsonBody(payload) })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('get_suite_execution_summary', {
+    annotations: readOnly, description: 'Summarize actual concurrency, reuse, assertion counts, cleanup and measured same-resource overlaps.',
+    inputSchema: { suiteRunId: Id }
+  }, async ({ suiteRunId }) => {
+    try { return result(suiteSummary(await api.request<SuiteReport>('/suite-runs/' + encodeURIComponent(suiteRunId)))); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('list_environments', {
+    annotations: readOnly, description: 'List project environments and variable names without values.',
+    inputSchema: { projectId: Id }
+  }, async ({ projectId }) => {
+    try {
+      const environments = await api.request<{ id: string; name: string; variables?: Record<string, unknown> }[]>(`/projects/${encodeURIComponent(projectId)}/environments`);
+      return result(environments.map(({ id, name, variables }) => ({ id, name, projectId, variableNames: Object.keys(variables ?? {}) })));
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('get_test_data', {
+    annotations: readOnly, description: 'Get configured cases with zero-based dataCaseIndex, enabled flags and masked variables. References are not resolved.',
+    inputSchema: { checkId: Id }
+  }, async ({ checkId }) => {
+    try {
+      const check = await api.request<{ testData: { name: string; enabled: boolean; variables: unknown }[] }>(`/tests/${encodeURIComponent(checkId)}`);
+      return result({ checkId, testData: (check.testData ?? []).map(({ name, enabled, variables }, dataCaseIndex) =>
+        ({ dataCaseIndex, name, enabled, variables: testDataView(variables) })) });
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('delete_check', {
+    annotations: destructive, description: 'Delete an unreferenced Check and its run history after explicit confirmation. Blocks suite, schedule, authentication and active run references.',
+    inputSchema: { checkId: Id, confirmed: z.literal(true) }
+  }, async ({ checkId }) => {
+    try {
+      await api.request(`/tests/${encodeURIComponent(checkId)}/unreferenced`, { method: 'DELETE' });
+      return result({ checkId, deleted: true });
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('get_suite', {
+    annotations: readOnly, description: 'Read a single suite, ordered Check IDs, mappings, data case selections and optimization settings.',
+    inputSchema: { suiteId: Id }
+  }, async ({ suiteId }) => {
+    try { return result(await api.request(`/suites/${encodeURIComponent(suiteId)}`)); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('update_suite', {
+    description: 'Patch a suite. orderedCheckIds must contain all existing members exactly once. Supplied mappings and dataCaseIndexes replace those collections. Use mappings: [] when switching to independent mode.',
+    inputSchema: { suiteId: Id, ...SuiteFields, optimization: SuiteOptimization.nullable().optional() }
+  }, async ({ suiteId, name, executionMode, orderedCheckIds, mappings, dataCaseIndexes, optimization }) => {
+    try {
+      const executionConfig = { orderedTestIds: orderedCheckIds, mappings, dataCaseIndexes, optimization };
+      const hasConfig = Object.values(executionConfig).some(value => value !== undefined);
+      if (!hasConfig && !name && !executionMode) throw new Error('Specify at least one suite field to update');
+      return result(await api.request(`/suites/${encodeURIComponent(suiteId)}`, {
+        method: 'PATCH', body: jsonBody({ name, executionMode, executionConfig: hasConfig ? executionConfig : undefined })
+      }));
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('remove_check_from_suite', {
+    annotations: destructive, description: 'Remove one member and its mappings, data selection and resource group. Keeps the Check. Cannot remove the last member.',
+    inputSchema: { suiteId: Id, checkId: Id }
+  }, async ({ suiteId, checkId }) => {
+    try { return result(await api.request(`/suites/${encodeURIComponent(suiteId)}/checks/${encodeURIComponent(checkId)}`, { method: 'DELETE' })); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('delete_suite', {
+    annotations: destructive, description: 'Delete a suite after explicit confirmation. Keeps its Checks. Blocks scheduled or active suites.',
+    inputSchema: { suiteId: Id, confirmed: z.literal(true) }
+  }, async ({ suiteId }) => {
+    try {
+      await api.request(`/suites/${encodeURIComponent(suiteId)}/unreferenced`, { method: 'DELETE' });
+      return result({ suiteId, deleted: true });
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('list_check_runs', {
+    annotations: readOnly, description: 'List the newest 20 runs for one Check.',
+    inputSchema: { checkId: Id }
+  }, async ({ checkId }) => {
+    try { return result(await api.request(`/tests/${encodeURIComponent(checkId)}/runs`)); }
+    catch (error) { return fail(error); }
+  });
+
+  server.registerTool('list_suite_runs', {
+    annotations: readOnly, description: 'List the newest 50 suite runs in a project, optionally filtered by suite.',
+    inputSchema: { projectId: Id, suiteId: Id.optional() }
+  }, async ({ projectId, suiteId }) => {
+    try {
+      const query = suiteId ? '?suiteId=' + encodeURIComponent(suiteId) : '';
+      return result(await api.request(`/projects/${encodeURIComponent(projectId)}/suite-runs${query}`));
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('run_all_data_cases', {
+    description: 'Queue all enabled data cases for one Check in batch order. Returns batchId and individual run IDs.',
+    inputSchema: { checkId: Id, environmentId: Id.optional() }
+  }, async ({ checkId, environmentId }) => {
+    try {
+      return result(await api.request(`/tests/${encodeURIComponent(checkId)}/runs/all-cases`, {
+        method: 'POST', body: jsonBody({ environmentId })
+      }));
+    } catch (error) { return fail(error); }
+  });
+
+  server.registerTool('wait_for_run', {
+    annotations: readOnly, description: 'Wait for one runId or suiteRunId. Returns final results or timedOut with the latest status. Timeout does not cancel execution.',
+    inputSchema: { runId: Id.optional(), suiteRunId: Id.optional(), timeoutMs: z.number().int().min(1).max(120_000).default(30_000),
+      pollIntervalMs: z.number().int().min(250).max(10_000).default(1_000) }
+  }, async ({ runId, suiteRunId, timeoutMs, pollIntervalMs }, { signal }) => {
+    if (Boolean(runId) === Boolean(suiteRunId)) return fail(new Error('Provide exactly one of runId or suiteRunId'));
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const stop = AbortSignal.any([timeout, signal]);
+    const path = runId ? '/runs/' + encodeURIComponent(runId) : '/suite-runs/' + encodeURIComponent(suiteRunId!);
+    let status: string | undefined;
+    try {
+      while (true) {
+        const run = await api.request<RunPayload>(path, { signal: stop });
+        status = run.status;
+        if (['PASSED', 'FAILED', 'CANCELLED'].includes(status)) {
+          return result({ timedOut: false, status, run: runId ? safeRunPayload(run, api) : run });
+        }
+        await delay(pollIntervalMs, undefined, { signal: stop });
+      }
+    } catch (error) {
+      if (timeout.aborted && !signal.aborted) return result({ timedOut: true, runId, suiteRunId, status });
+      return fail(error);
+    }
+  });
+
   server.registerTool('list_database_connections', {
     annotations: { readOnlyHint: true },
     description: `List safe database connection metadata in a project. Passwords and encrypted credentials are never returned. Requires ${READ_ROLES}.`,
@@ -444,6 +784,22 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     catch (error) { return fail(error); }
   });
 
+  server.registerTool('validate_check', {
+    description: `Validate draft steps before saving. Runs browser actions against the target and may change data. Obtain confirmation for consequential actions first. Skipped steps remain unverified. Requires ${WRITE_ROLES}.`,
+    inputSchema: {
+      projectId: z.string().min(1), url: CheckFields.url, steps: CheckFields.steps,
+      device: z.string().optional(), environmentId: z.string().optional(), useProjectAuthentication: z.boolean().optional()
+    }
+  }, async payload => {
+    try {
+      const { valid, results } = await api.request<{ valid: boolean; results: { status: string }[] }>('/tests/validate', {
+        method: 'POST', body: jsonBody(payload), signal: AbortSignal.timeout(120_000)
+      });
+      // Validation trace URLs contain temporary bearer tickets.
+      return result({ valid, results, skippedSteps: results.filter(step => step.status === 'skipped').length });
+    } catch (error) { return fail(error); }
+  });
+
   server.registerTool('create_check', {
     description: `Create a browser check. Requires ${WRITE_ROLES}.`,
     inputSchema: { projectId: z.string().min(1), ...CheckFields, steps: z.array(StepSchema).optional(), testData: TestDataSchema.optional(), device: z.string().nullable().optional(), environmentId: z.string().nullable().optional(), useProjectAuthentication: z.boolean().optional() }
@@ -472,16 +828,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   server.registerTool('create_suite', {
     description: `Create a suite with ordered checks, execution mode, explicit output mappings, and optional Test Data case selections. Requires ${WRITE_ROLES}.`,
     inputSchema: {
-      projectId: z.string().min(1), name: z.string().min(1).max(100), checkIds: z.array(z.string().min(1)).min(1),
-      executionMode: z.enum(['INDEPENDENT', 'SEQUENTIAL']).optional(),
-      optimization: SuiteOptimization.optional(),
-      orderedCheckIds: z.array(z.string().min(1)).optional(),
-      dataCaseIndexes: z.record(z.string(), z.number().int().nonnegative()).optional(),
-      mappings: z.array(z.object({
-        sourceTestId: z.string().min(1), outputVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
-        targetTestId: z.string().min(1), targetVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
-        required: z.boolean().default(true), expectedType: z.enum(['string', 'number', 'boolean', 'json', 'null']).optional()
-      })).optional()
+      ...SuiteFields, projectId: Id, name: SuiteFields.name.unwrap(), checkIds: z.array(Id).min(1)
     }
   }, async ({ projectId, name, checkIds, executionMode, orderedCheckIds, dataCaseIndexes, mappings, optimization }) => {
     try {
@@ -494,7 +841,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('update_suite_optimization', {
-    description: `Configure concurrency, explicit resource groups and browser reuse for an existing suite. Requires ${WRITE_ROLES}.`,
+    description: `Patch concurrency, resource groups and browser reuse. Omitted fields are preserved. resourceGroups replaces the entire map. Pass optimization: null to reset all settings. Requires ${WRITE_ROLES}.`,
     inputSchema: { suiteId: z.string().min(1), optimization: SuiteOptimization.nullable() }
   }, async ({ suiteId, optimization }) => {
     try {
@@ -562,7 +909,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   }, async ({ runId }) => {
     try {
       const run = await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`);
-      const safeRun = safeRunPayload(run);
+      const safeRun = safeRunPayload(run, api);
       const { stepResults: _steps, screenshots: _screenshots, trace: _trace, dataCaseName: _case, dataCaseVariables: _variables, ...status } = safeRun;
       return result(status);
     } catch (error) { return fail(error); }
@@ -573,7 +920,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     description: `Get step results, trace state and artifact page links. Use openUrl or downloadPageUrl in a signed-in browser. Browser evidence follows the server configuration. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
-    try { return result(safeRunPayload(await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }
+    try { return result(safeRunPayload(await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`), api)); }
     catch (error) { return fail(error); }
   });
 }

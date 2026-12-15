@@ -5,6 +5,7 @@ import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import type { VariableEntry } from '../utils/variable-context';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { runStepProgress } from './run-step-progress';
+import { isBrowserAssertion } from '../types/step';
 import { suiteOptimizationSchema, type SuiteOptimization } from '../schemas/execution.schema';
 import { summarizeOverlap } from './run-execution';
 
@@ -412,6 +413,37 @@ export async function expireSuiteHandoffs() {
   }
 }
 
+export function failedRunPlan(config: SuiteExecutionConfig, failedIds: string[]) {
+  const selected = new Set(failedIds);
+  // 映射只能从前向后传值，逆序遍历一次即可找齐失败项的全部上游依赖。
+  for (const id of [...config.orderedTestIds].reverse()) {
+    if (!selected.has(id)) continue;
+    for (const mapping of config.mappings) {
+      if (mapping.targetTestId === id) selected.add(mapping.sourceTestId);
+    }
+  }
+  const orderedTestIds = config.orderedTestIds.filter(id => selected.has(id));
+  const pick = <T>(values: Record<string, T>) => Object.fromEntries(Object.entries(values).filter(([id]) => selected.has(id)));
+  const executionConfig: SuiteExecutionConfig = {
+    orderedTestIds,
+    dataCaseIndexes: pick(config.dataCaseIndexes),
+    mappings: config.mappings.filter(m => selected.has(m.targetTestId) && selected.has(m.sourceTestId))
+  };
+  if (config.optimization) executionConfig.optimization = { ...config.optimization, resourceGroups: pick(config.optimization.resourceGroups) };
+  return { executionConfig, dependencies: orderedTestIds.filter(id => !failedIds.includes(id)) };
+}
+
+function assertionCounts(results: unknown) {
+  if (!Array.isArray(results)) return undefined;
+  const assertions = results.filter(step => step && (isBrowserAssertion(step.action) || step.action === 'assertDatabaseResult'));
+  const http = results.flatMap(step => Array.isArray(step?.http?.assertions) ? step.http.assertions : []);
+  return {
+    total: assertions.length + http.length,
+    failed: assertions.filter(step => step.status === 'failed').length + http.filter(item => item?.passed === false).length,
+    continued: assertions.filter(step => step.status === 'failed' && step.continued).length
+  };
+}
+
 export async function getSafeSuiteRun(id: string) {
   const run = await prisma.suiteRun.findUnique({
     where: { id },
@@ -435,7 +467,9 @@ export async function getSafeSuiteRun(id: string) {
   const testNames = new Map(configuredTests.map((test) => [test.id, test.name]));
   return {
     ...run,
-    testRuns: run.testRuns.map(({ stepResults, ...child }) => ({ ...child, ...runStepProgress({ ...child, stepResults }) })),
+    testRuns: run.testRuns.map(({ stepResults, ...child }) => ({
+      ...child, ...runStepProgress({ ...child, stepResults }), assertions: assertionCounts(stepResults)
+    })),
     concurrency: summarizeOverlap(run.testRuns.filter(item => item.executionMetrics &&
       !(item.executionMetrics as { admissionBlocked?: boolean }).admissionBlocked).map(item => item.executionMetrics)),
     orderedChecks: config.orderedTestIds.map((testId, order) => ({

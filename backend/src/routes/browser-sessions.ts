@@ -2,6 +2,9 @@ import { loadRequestHeaders } from '../services/request-headers';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { BrowserSessionError, BrowserSessionManager } from '../services/browser-sessions';
+import { preflightSchema } from '../services/browser-preflight';
+import { resolveAuthStateForExecution } from '../services/auth-state';
+import { hasAuthenticationMaterial } from '../services/auth-state-storage';
 import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
 
 const StartSchema = z.object({ projectId: z.string().min(1), url: z.string().url().max(2048) });
@@ -26,6 +29,39 @@ export function createBrowserSessionRoutes(manager = new BrowserSessionManager()
       try {
         await requireProjectRole(parsed.data.projectId, userId, ['OWNER', 'EDITOR']);
         return reply.status(201).send(await manager.start(userId, parsed.data.projectId, parsed.data.url, await loadRequestHeaders(parsed.data.projectId)));
+      } catch (error) { return sendError(reply, error); }
+    });
+
+    fastify.post('/browser-sessions/authenticated', async (request, reply) => {
+      const parsed = StartSchema.extend({ environmentId: z.string().min(1) }).safeParse(request.body);
+      if (!parsed.success) return reply.status(400).send({ error: 'Invalid authenticated session request' });
+      const { userId } = getAuthUser(request);
+      const { projectId, environmentId, url } = parsed.data;
+      try {
+        await requireProjectRole(projectId, userId, ['OWNER', 'EDITOR']);
+        const state = await resolveAuthStateForExecution({ projectId, environmentId, useProjectAuthentication: true }).catch(() => null);
+        if (!state) return reply.code(409).send({ error: 'Enable and refresh authentication for this environment first' });
+        const target = new URL(url);
+        const cookies = state.cookies.filter(cookie => {
+          const domain = cookie.domain.replace(/^\./, '');
+          return (target.hostname === domain || (cookie.domain.startsWith('.') && target.hostname.endsWith('.' + domain))) &&
+            (!cookie.secure || target.protocol === 'https:') && (cookie.expires <= 0 || cookie.expires > Date.now() / 1000);
+        });
+        const origins = state.origins.filter(item => item.origin === target.origin);
+        if (!hasAuthenticationMaterial({ cookies, origins })) return reply.code(409).send({ error: 'No matching unexpired state for this origin' });
+        return reply.code(201).send(await manager.start(userId, projectId, url, await loadRequestHeaders(projectId), { cookies, origins }));
+      } catch (error) { return sendError(reply, error); }
+    });
+
+    const preflight = z.strictObject({ projectId: z.string().min(1), action: preflightSchema });
+    fastify.post<{ Params: { id: string } }>('/browser-sessions/:id/preflight', { bodyLimit: 7 * 1024 * 1024 }, async (request, reply) => {
+      const parsed = preflight.safeParse(request.body);
+      if (!parsed.success) return reply.status(400).send({ error: parsed.error.issues[0].path.join('.') + ': invalid browser arguments' });
+      const { userId } = getAuthUser(request);
+      const { projectId, action } = parsed.data;
+      try {
+        await requireSessionRole(request.params.id, projectId, userId);
+        return reply.send(await manager.preflight(request.params.id, userId, projectId, action));
       } catch (error) { return sendError(reply, error); }
     });
 

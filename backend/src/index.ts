@@ -10,7 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import prisma from './prisma';
 import { authRoutes } from './routes/auth';
-import { startTestWorker } from './queue/worker';
+import { startTestWorker, workerRunning } from './queue/worker';
+import { readinessRoutes } from './routes/readiness';
+import redis from './redis';
 import { dashboardRoutes } from './routes/dashboard';
 import { channelRoutes } from './routes/channels';
 import { exportRoutes } from './routes/export';
@@ -18,11 +20,13 @@ import { recordingRoutes } from './routes/recordings';
 import { environmentRoutes } from './routes/environments';
 import { scheduleRoutes } from './routes/schedules';
 import { suiteRoutes } from './routes/suites';
+import { guardedDeletionRoutes } from './routes/guarded-deletion';
 import { runRoutes } from './routes/runs';
 import { projectRoutes } from './routes/projects';
 import { webhookRoutes } from './routes/webhooks';
 import { catalogRoutes } from './routes/catalog';
 import { testRoutes } from './routes/tests';
+import { checkEditRoutes } from './routes/check-edits';
 import { projectAuthRoutes } from './routes/project-auth';
 import { databaseConnectionRoutes } from './routes/database-connections';
 import { requestHeaderRoutes } from './routes/request-headers';
@@ -201,8 +205,11 @@ async function start() {
   await fastify.register(exportRoutes);
   await fastify.register(dashboardRoutes);
   await fastify.register(suiteRoutes);
+  await fastify.register(guardedDeletionRoutes);
   await fastify.register(scheduleRoutes);
   await fastify.register(testRoutes);
+  await fastify.register(readinessRoutes);
+  await fastify.register(checkEditRoutes);
   await fastify.register(catalogRoutes);
   await fastify.register(projectAuthRoutes);
   await fastify.register(runRoutes);
@@ -214,6 +221,14 @@ async function start() {
   await schedulerService.loadAll();
 
   fastify.get('/health', async () => ({ status: 'ok', port }));
+  fastify.get('/health/platform', async () => {
+    const [database, cache] = await Promise.all([
+      prisma.$queryRaw`SELECT 1`.then(() => true, () => false),
+      redis.status === 'ready' && redis.ping().then(value => value === 'PONG', () => false)
+    ]);
+    const worker = workerRunning();
+    return { status: database && cache && worker ? 'ok' : 'degraded', backend: true, database, redis: cache, worker };
+  });
 
   fastify.get('/health/db', async () => {
     await prisma.$queryRaw`SELECT 1`;

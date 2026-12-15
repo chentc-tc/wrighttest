@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import browserActions from './browser-actions.cjs';
 import siteHeaders from './site-headers.cjs';
 import { chromium } from 'playwright';
 
@@ -297,6 +298,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
       } catch { /* Validation can still run if trace storage is unavailable. */ }
     }
     let page = await siteHeaders.newProjectPage(context, headers);
+    const runtime = browserActions.createRuntime(context, resolveLocator);
     if (canNavigateInitialUrl) {
       const initialTimeout = steps[0]?.action === 'goto' ? steps[0].options?.timeout : undefined;
       await page.goto(resolveBrowserUrl(url), { waitUntil: 'domcontentloaded', timeout: initialTimeout ?? 15000 });
@@ -304,6 +306,23 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
 
     for (const [index, step] of steps.entries()) {
       const normalizedStep = interpolateStep(step, {});
+      if (index > 1 && steps[index - 2].action === 'handleDialog') await runtime.finish();
+      if (['goto','click','press','keyboardPress','selectOption','fill','uploadFile'].includes(step.action)) runtime.resetResponses();
+      if (browserActions.actions.has(step.action)) {
+        if (!pageKnown || [step.value, step.selector, step.expected].some(v => v && hasUnresolvedVariables(v))) {
+          results.push({ index, status: 'skipped', error: 'Target or variable unresolved' });
+          continue;
+        }
+        try {
+          const outcome = await runtime.run(page, normalizedStep);
+          if (outcome.page) page = outcome.page;
+          results.push({ index, status: 'ok', selector: step.selector });
+        } catch (error) {
+          results.push({ index, status: 'action_failed', error: summarizePlaywrightError(error) });
+          break;
+        }
+        continue;
+      }
 
       if (step.action === 'goto') {
         if (!normalizedStep.value || hasUnresolvedVariables(normalizedStep.value)) {
@@ -566,6 +585,7 @@ async function validateSteps(url, steps, deviceConfig, storageState, headers = [
       }
     }
 
+    try { await runtime.finish(); } catch (error) { results.push({ index: Math.max(0, steps.length - 1), status:'action_failed', error: error.message }); }
   } catch (error) {
     if (!tracePath) throw error;
     results.push({ index:results.length, status:'action_failed', error:summarizePlaywrightError(error) });

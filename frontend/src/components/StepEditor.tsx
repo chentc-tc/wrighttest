@@ -64,6 +64,16 @@ const ACTION_OPTIONS: ActionOption[] = [
   { value: 'click', icon: <AimOutlined />, group: 'Actions', needsSelector: true, needsValue: false, needsExpected: false },
   { value: 'fill', icon: <EditOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
   { value: 'press', icon: <KeyOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
+  { value: 'hover', icon: <AimOutlined />, group: 'Actions', needsSelector: true, needsValue: false, needsExpected: false },
+  { value: 'scroll', icon: <DownOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
+  { value: 'uploadFile', icon: <FileTextOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
+  { value: 'download', icon: <SaveOutlined />, group: 'Actions', needsSelector: true, needsValue: false, needsExpected: true },
+  { value: 'switchTab', icon: <LinkOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: false },
+  { value: 'closeTab', icon: <DeleteOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: false },
+  { value: 'waitForResponse', icon: <GlobalOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: true },
+  { value: 'waitForURL', icon: <GlobalOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: false },
+  { value: 'handleDialog', icon: <InfoCircleOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: true },
+  { value: 'switchFrame', icon: <LinkOutlined />, group: 'Actions', needsSelector: true, needsValue: false, needsExpected: false },
   { value: 'keyboardPress', icon: <KeyOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: false },
   { value: 'selectOption', icon: <UnorderedListOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
   { value: 'assertVisible', icon: <EyeOutlined />, group: 'Assertions', needsSelector: true, needsValue: false, needsExpected: false },
@@ -424,6 +434,11 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   disabled={readOnly}
                   onChange={(action) => updateStep(index, {
                     action,
+                    ...(step.action === 'uploadFile' ? { fileName: undefined, mimeType: undefined, value: undefined } : {}),
+                    ...(action === 'scroll' ? { value: '0,500', selector: '' } : {}),
+                    ...(action === 'switchFrame' ? { selector: '' } : {}),
+                    ...(action === 'handleDialog' ? { value: 'dismiss', expected: '' } : {}),
+                    ...(action === 'download' || action === 'waitForResponse' ? { expected: '' } : {}),
                     failureMode: ACTION_OPTIONS.some(option => option.value === action && option.group === 'Assertions') ? step.failureMode : undefined,
                     ...(action === 'generateData' && step.action !== 'generateData' ? { generator: 'username', generatorOptions: { prefix: 'user_', length: 16, charset: 'lowercase-digits' }, saveAs: 'USERNAME', secret: false, replace: false } : {}),
                     ...(action === 'captureValue' && step.action !== 'captureValue' ? { captureSource: 'text', selector: '', saveAs: 'CAPTURED_VALUE', secret: false, replace: false } : {}),
@@ -572,7 +587,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                     <VariableAutocompleteInput
                       value={step.selector ?? ''}
                       variableNames={availableVariableNames}
-                      placeholder={t('step.selectorPlaceholder')}
+                      placeholder={t(['scroll','switchFrame'].includes(step.action) ? 'step.optionalSelector' : 'step.selectorPlaceholder')}
                       disabled={readOnly}
                       onValueChange={(selector) => updateStep(index, { selector })}
                     />
@@ -828,6 +843,21 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
 
               {isHttpRequestStep && <HttpRequestEditor step={step} variableNames={availableVariableNames} readOnly={readOnly} onChange={(http) => updateStep(index, { http })} />}
 
+              {(step.action === 'download' || step.action === 'uploadFile') && (
+                <Input disabled={readOnly} placeholder={t('step.fileName')} value={step.fileName ?? ''}
+                  onChange={event => updateStep(index, { fileName: event.target.value })} />
+              )}
+              {step.action === 'uploadFile' && <>
+                <Text type="secondary">{t('step.uploadHint')}</Text>
+                <input type="file" disabled={readOnly} onChange={event => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 5 * 1024 * 1024) { message.error(t('step.uploadHint')); return; }
+                  const reader = new FileReader();
+                  reader.onload = () => updateStep(index, { fileName: file.name, mimeType: file.type || 'application/octet-stream', value: String(reader.result).split(',')[1] });
+                  reader.readAsDataURL(file);
+                }} />
+              </>}
               {needsSelector && (
                 <div style={{ flex: '1 1 320px', minWidth: 0 }}>
                   <VariableAutocompleteInput
@@ -854,7 +884,13 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
 
               {needsValue && (
                 <div style={{ flex: '1 1 320px', minWidth: 0, display: 'grid', gap: 4 }}>
-                  {step.action === 'fill' ? (
+                  {step.action === 'handleDialog' ? (
+                    <Select disabled={readOnly} value={step.value} style={{ width: '100%' }} onChange={value => updateStep(index, { value })}
+                      options={['accept','dismiss'].map(value => ({ value, label: t('step.' + value) }))} />
+                  ) : step.action === 'uploadFile' ? (
+                    <Input.Password disabled={readOnly} value={step.value ?? ''} placeholder="{{UPLOAD_1}}"
+                      onChange={event => updateStep(index, { value: event.target.value })} />
+                  ) : step.action === 'fill' ? (
                     <Input
                       placeholder={t('step.valuePlaceholder')}
                       value={step.value ?? ''}
@@ -866,7 +902,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                     />
                   ) : (
                     <VariableAutocompleteInput
-                      placeholder={step.action === 'goto' ? 'https://example.com' : t('step.valuePlaceholder')}
+                      placeholder={step.action === 'goto' ? 'https://example.com' : ['waitForURL','waitForResponse'].includes(step.action) ? t('step.urlFragment') : t('step.valuePlaceholder')}
                       value={step.value ?? ''}
                       style={{ width: '100%' }}
                       disabled={readOnly}
@@ -891,7 +927,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
               {needsExpected && (
                 <div style={{ flex: '1 1 320px', minWidth: 0, display: 'grid', gap: 4 }}>
                   <VariableAutocompleteInput
-                    placeholder={getExpectedPlaceholder(step.action)}
+                    placeholder={step.action === 'download' ? t('step.sha256') : step.action === 'waitForResponse' ? t('step.httpStatus') : step.action === 'handleDialog' ? t('step.promptText') : getExpectedPlaceholder(step.action)}
                     value={step.expected ?? ''}
                     style={{ width: '100%' }}
                     disabled={readOnly}

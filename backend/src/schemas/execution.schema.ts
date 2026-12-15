@@ -23,11 +23,23 @@ export const resourceGuardSchema = z.object({
   }
 });
 
-export const suiteOptimizationSchema = z.object({
-  maxConcurrency: z.number().int().min(1).max(16).default(1),
-  reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).default('OFF'),
-  resourceGroups: z.record(z.string(), resourceIdSchema).default({})
+export const suiteOptimizationPatchSchema = z.object({
+  maxConcurrency: z.number().int().min(1).max(16).optional(),
+  reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).optional(),
+  resourceGroups: z.record(z.string(), resourceIdSchema).optional()
 }).strict();
+
+export const suiteOptimizationSchema = suiteOptimizationPatchSchema.transform(value => ({
+  maxConcurrency: value.maxConcurrency ?? 1,
+  reuse: value.reuse ?? 'OFF',
+  resourceGroups: value.resourceGroups ?? {}
+}));
+
+export function mergeSuiteOptimization(current: SuiteOptimization | undefined, patch: Partial<SuiteOptimization> | null | undefined) {
+  if (patch === null) return undefined;
+  if (patch === undefined) return current;
+  return suiteOptimizationSchema.parse({ ...current, ...patch });
+}
 
 export type ResourceGuard = z.infer<typeof resourceGuardSchema>;
 export type SuiteOptimization = z.infer<typeof suiteOptimizationSchema>;
