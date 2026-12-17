@@ -13,7 +13,7 @@
   "theme.system": "Как в системе",
   "theme.light": "Светлая",
   "theme.dark": "Тёмная",
-  "nav.language": "Настройки платформы",
+  "nav.platformSettings": "Настройки платформы",
   "nav.primary": "Основная навигация",
   "nav.openNavigation": "Открыть навигацию",
   "nav.collapseSidebar": "Свернуть меню",
@@ -42,8 +42,9 @@
   "auth.signIn": "Войти",
   "auth.invalidCredentials": "Неверный адрес электронной почты или пароль",
   "auth.sessionUnavailable": "Не удалось проверить сеанс. Проверьте подключение и повторите попытку.",
-  "language.pageTitle": "Настройки платформы",
-  "language.pageDescription": "Выберите язык интерфейса для всех пользователей этой установки WrightTest.",
+  "platformSettings.description": "Управляйте общим лимитом запусков, языком интерфейса и языковыми пакетами для всех проектов.",
+  "platformSettings.concurrency": "Настройки параллельных запусков",
+  "platformSettings.language": "Настройки языка",
   "language.interfaceLanguage": "Язык интерфейса",
   "language.interfaceLanguageHelp": "Настройка применяется ко всем пользователям и проектам. Новый язык появится после обновления страницы.",
   "language.apply": "Применить язык",
@@ -1478,5 +1479,5 @@
   "capacity.status": "Занято {{active}} / {{runLimit}} · Лимиты обработчиков за 12 с {{limits}} · Доступный предел {{effectiveLimit}}",
   "capacity.offline": "Нет активных обработчиков. Запуски ожидают в очереди.",
   "capacity.limited": "Мощность обработчиков ниже общего лимита.",
-  "capacity.help": "Общий лимит проектов. Снижение не прерывает запуски. Возможны ограничения обработчиков и наборов. Сеансы MCP учитываются отдельно."
+  "platformSettings.concurrencyHelp": "Общий лимит проектов. Снижение не прерывает запуски. Возможны ограничения обработчиков и наборов. Сеансы MCP учитываются отдельно."
 }

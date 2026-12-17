@@ -12,7 +12,7 @@ import {
   MenuOutlined,
   PlayCircleOutlined,
   RightOutlined,
-  TranslationOutlined
+  SettingOutlined
 } from '@ant-design/icons';
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -193,7 +193,7 @@ export default function AppShell() {
 
       <NavigationGroup compact={compact} title={t('nav.system')}>
         <ThemePicker compact={compact} />
-        {isSystemAdmin && <ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} />}
+        {isSystemAdmin && <ShellNavLink compact={compact} to="/instance/language" label={t('nav.platformSettings')} icon={<SettingOutlined />} end onNavigate={() => setDrawerOpen(false)} />}
       </NavigationGroup>
 
       <div className="wt-app-shell__account">

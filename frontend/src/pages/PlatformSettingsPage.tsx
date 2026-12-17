@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, InputNumber, Input, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, Divider, Flex, InputNumber, Input, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import { DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
@@ -52,10 +52,11 @@ function RunSettings() {
     }
   }
   useEffect(() => { void update(false); }, []);
-  return <Card title={t('capacity.title')}>
-    <Space direction="vertical">
+  return <Card title={t('platformSettings.concurrency')}>
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <label htmlFor="platform-run-limit">{t('capacity.title')}</label>
       <Space wrap>
-        <InputNumber aria-label={t('capacity.title')} min={1} max={16} value={limit}
+        <InputNumber id="platform-run-limit" min={1} max={16} value={limit}
           disabled={busy || !capacity} onChange={setLimit} />
         <Button type="primary" loading={busy} disabled={!limit || !Number.isInteger(limit) || limit < 1 ||
           limit > 16 || limit === capacity?.runLimit} onClick={() => update(true)}>{t('capacity.save')}</Button>
@@ -64,12 +65,12 @@ function RunSettings() {
       {capacity && <Typography.Text>{t('capacity.status', { ...capacity, limits: capacity.workerLimits.join(' + ') || '0' })}</Typography.Text>}
       {capacity && capacity.effectiveLimit < capacity.runLimit && <Alert type="warning" showIcon
         message={t(capacity.workerLimits.length ? 'capacity.limited' : 'capacity.offline')} />}
-      <Typography.Text type="secondary">{t('capacity.help')}</Typography.Text>
+      <Typography.Text type="secondary">{t('platformSettings.concurrencyHelp')}</Typography.Text>
     </Space>
   </Card>;
 }
 
-export default function InstanceLanguagePage() {
+export default function PlatformSettingsPage() {
   const { t } = useTranslation();
   const { isSystemAdmin } = useAuth();
   const [packs, setPacks] = useState<LanguagePackSummary[]>([]);
@@ -253,33 +254,33 @@ export default function InstanceLanguagePage() {
   return (
     <Space direction="vertical" size={20} style={{ width: '100%' }}>
       <PageHeader
-        title={t('language.pageTitle')}
-        description={t('language.pageDescription')}
-        breadcrumbs={[{ key: 'settings', label: t('nav.system') }, { key: 'language', label: t('nav.language') }]}
+        title={t('nav.platformSettings')}
+        description={t('platformSettings.description')}
+        breadcrumbs={[{ key: 'system', label: t('nav.system') }, { key: 'settings', label: t('nav.platformSettings') }]}
       />
 
       <RunSettings />
-      <Card title={t('language.interfaceLanguage')}>
-        <Space direction="vertical" size={12} style={{ width: '100%', maxWidth: 560 }}>
+      <Card title={t('platformSettings.language')}>
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <label htmlFor="platform-language">{t('language.interfaceLanguage')}</label>
+          <Flex wrap gap={8}>
+            <Select id="platform-language" style={{ width: 280, maxWidth: '100%' }} value={selectedLocale} options={options} onChange={setSelectedLocale} loading={loading} />
+            <Button type="primary" loading={saving} disabled={selectedLocale === activeLocale} onClick={() => void handleApplyLocale()}>
+              {t('language.apply')}
+            </Button>
+          </Flex>
           <Typography.Text type="secondary">{t('language.interfaceLanguageHelp')}</Typography.Text>
-          <Select value={selectedLocale} options={options} onChange={setSelectedLocale} loading={loading} />
-          <Button type="primary" loading={saving} disabled={selectedLocale === activeLocale} onClick={() => void handleApplyLocale()}>
-            {t('language.apply')}
-          </Button>
         </Space>
-      </Card>
-
-      <Card
-        title={t('language.packs')}
-        extra={(
+        <Divider />
+        <Flex align="center" justify="space-between" wrap gap={12} style={{ marginBottom: 16 }}>
+          <Typography.Text strong>{t('language.packs')}</Typography.Text>
           <Space wrap>
             <Button icon={<DownloadOutlined />} onClick={() => setTemplateOpen(true)}>{t('language.downloadTemplate')}</Button>
             <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => validateFile(file)}>
               <Button icon={<UploadOutlined />} loading={validating}>{t('language.importLanguage')}</Button>
             </Upload>
           </Space>
-        )}
-      >
+        </Flex>
         <Table rowKey="locale" dataSource={packs} columns={columns} loading={loading} pagination={false} scroll={{ x: 'max-content' }} />
       </Card>
 

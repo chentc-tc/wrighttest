@@ -13,7 +13,7 @@
   "theme.system": "跟随系统",
   "theme.light": "浅色",
   "theme.dark": "深色",
-  "nav.language": "平台设置",
+  "nav.platformSettings": "平台设置",
   "nav.primary": "主导航",
   "nav.openNavigation": "打开导航",
   "nav.collapseSidebar": "收起侧边栏",
@@ -42,8 +42,9 @@
   "auth.signIn": "登录",
   "auth.invalidCredentials": "邮箱或密码错误",
   "auth.sessionUnavailable": "无法验证登录状态，请检查网络连接后重试。",
-  "language.pageTitle": "平台设置",
-  "language.pageDescription": "为使用此 WrightTest 实例的所有用户选择界面语言。",
+  "platformSettings.description": "管理所有项目共享的 Run 并发上限、界面语言和语言包。",
+  "platformSettings.concurrency": "全局并发设置",
+  "platformSettings.language": "语言设置",
   "language.interfaceLanguage": "界面语言",
   "language.interfaceLanguageHelp": "此设置适用于所有用户和项目。刷新页面后即可看到新语言。",
   "language.apply": "应用语言",
@@ -1408,5 +1409,5 @@
   "capacity.status": "已占用许可 {{active}} / {{runLimit}} · 各 Worker 上限（12 秒内心跳）{{limits}} · 有效上限 {{effectiveLimit}}",
   "capacity.offline": "未收到 Worker 心跳，正式 Run 将排队。",
   "capacity.limited": "在线 Worker 的总容量低于全局上限。",
-  "capacity.help": "所有项目共享配额。调低后在途任务继续运行。Worker 容量和套件上限可能进一步限制并发。MCP 浏览器预跑会话另计。"
+  "platformSettings.concurrencyHelp": "所有项目共享配额。调低后在途任务继续运行。Worker 容量和套件上限可能进一步限制并发。MCP 浏览器预跑会话另计。"
 }

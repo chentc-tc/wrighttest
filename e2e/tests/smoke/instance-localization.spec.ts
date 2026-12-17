@@ -18,6 +18,23 @@ async function expectAnyVisible(...locators: Array<ReturnType<import('@playwrigh
   }).toBe(true);
 }
 
+test('platform settings retain the Chinese entry with legacy language overrides', async ({ page, workspace }) => {
+  await page.route('**/localization/public', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { activeLocale: 'zh-CN', messages: { 'nav.language': '语言', 'language.pageTitle': '系统语言' } }
+  }));
+  await openAuthenticatedPage(page, workspace.owner, '/dashboard');
+  await page.getByRole('link', { name: '平台设置', exact: true }).click();
+  await expect(page).toHaveURL(/\/instance\/language$/);
+  await expect(page.getByRole('heading', { name: '平台设置' })).toBeVisible();
+  await expect(page.locator('.ant-breadcrumb')).toContainText('平台设置');
+  await expect(page.getByText('全局并发设置', { exact: true })).toBeVisible();
+  await expect(page.getByRole('spinbutton', { name: '全局正式 Run 并发上限（1–16）' })).toBeEnabled();
+  await expect(page.getByText('语言设置', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '界面语言' })).toBeEnabled();
+  await expect(page.getByText('语言包', { exact: true })).toBeVisible();
+});
+
 test('instance language is system-admin-only and imports merge without data loss', async ({ page, workspace }, testInfo) => {
   const anonymousApiContext = await request.newContext({ baseURL: apiBaseUrl });
   const viewerApiContext = await request.newContext({
@@ -48,12 +65,16 @@ test('instance language is system-admin-only and imports merge without data loss
     expect(setEnglishResponse.status(), `PATCH /instance/settings/language returned ${setEnglishResponse.status()}`).toBe(200);
 
     await openAuthenticatedPage(page, workspace.owner, '/instance/language');
-    await expect(page.getByRole('heading', { name: 'Instance language' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Platform settings' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Platform settings', exact: true })).toBeVisible();
+    await expect(page.getByText('Global concurrency settings', { exact: true })).toBeVisible();
+    await expect(page.getByRole('spinbutton', { name: 'Global Run limit (1–16)' })).toBeEnabled();
+    await expect(page.getByText('Language settings', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Import language' }).first()).toBeEnabled();
     await expect(page.locator('.ant-table-wrapper .ant-spin-blur')).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('instance-language-en.png'), fullPage: true });
 
-    const languageSelect = page.getByRole('combobox').nth(1);
+    const languageSelect = page.locator('#platform-language');
     await languageSelect.click();
     await page.getByText('Русский (ru-RU)', { exact: true }).click();
     await page.keyboard.press('Escape');
@@ -63,8 +84,8 @@ test('instance language is system-admin-only and imports merge without data loss
     expect((await russianLocale.json()).activeLocale).toBe('ru-RU');
     await expect.poll(() => page.locator('html').getAttribute('lang')).toBe('ru-RU');
     await expect(page.getByRole('button', { name: 'Применить язык' })).toBeDisabled();
-    await expect(page.getByRole('heading', { name: 'Язык установки' })).toBeVisible();
-    await page.getByRole('heading', { name: 'Язык установки' }).click();
+    await expect(page.getByRole('heading', { name: 'Настройки платформы' })).toBeVisible();
+    await page.getByRole('heading', { name: 'Настройки платформы' }).click();
     await expect(page.getByRole('button', { name: 'Импортировать язык' }).first()).toBeEnabled();
     await page.screenshot({ path: testInfo.outputPath('instance-language-ru.png'), fullPage: true });
 
@@ -107,9 +128,9 @@ test('instance language is system-admin-only and imports merge without data loss
     await expect(page.getByText('1 проверка результата', { exact: true })).toBeVisible();
     await expect(page.getByText('Проверить заголовок страницы', { exact: true }).first()).toBeVisible();
 
-    await page.locator('.wt-shell-navigation a[href="/instance/language"]').click();
-    await expect(page.getByRole('heading', { name: 'Язык установки', exact: true })).toBeVisible();
-    await page.getByRole('combobox').nth(1).click();
+    await page.getByRole('link', { name: 'Настройки платформы', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Настройки платформы', exact: true })).toBeVisible();
+    await page.locator('#platform-language').click();
     await page.getByText('English (en)', { exact: true }).click();
     await page.keyboard.press('Escape');
     const englishLocaleLoad = page.waitForResponse((response) => response.url().endsWith('/localization/public') && response.request().method() === 'GET');
@@ -117,7 +138,7 @@ test('instance language is system-admin-only and imports merge without data loss
     const englishLocale = await englishLocaleLoad;
     expect((await englishLocale.json()).activeLocale).toBe('en');
     await expect.poll(() => page.locator('html').getAttribute('lang')).toBe('en');
-    await expect(page.getByRole('heading', { name: 'Instance language' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Platform settings' })).toBeVisible();
 
     const templateResponse = await workspace.adminApi.get('/instance/locales/template/de-DE');
     expect(templateResponse.ok()).toBeTruthy();
