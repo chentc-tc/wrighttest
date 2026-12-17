@@ -137,9 +137,10 @@ function ProjectWorkspaceShell({ projectId }: { projectId: string }) {
   const outletContext: ProjectShellOutletContext = {
     project, catalog,
     reloadProject: loadProject,
-    removeCheck: (testId) => {
-      projectLoadRef.current?.removedChecks.add(testId);
-      setProject((current) => current ? withoutChecks(current, new Set([testId])) : current);
+    removeChecks: (testIds) => {
+      const removed = new Set(testIds);
+      for (const id of removed) projectLoadRef.current?.removedChecks.add(id);
+      setProject((current) => current ? withoutChecks(current, removed) : current);
     },
     applyCheckOrder: (checkIds) => {
       if (projectLoadRef.current) projectLoadRef.current.orderedCheckIds = checkIds;

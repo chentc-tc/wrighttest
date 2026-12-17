@@ -74,6 +74,13 @@
 }
 
 .catalog-toolbar strong { margin-inline-end: auto; overflow-wrap: anywhere; }
+.catalog-delete-list {
+  max-height: min(40vh, 360px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: 20px;
+}
+.catalog-delete-list li { padding-block: 5px; }
 .catalog-toolbar .catalog-search { width: min(100%, clamp(260px, 24vw, 480px)); }
 .catalog-parent-select { width: 100%; }
 .catalog-form { display: grid; gap: 22px; padding-block: 12px; }

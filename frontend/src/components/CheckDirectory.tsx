@@ -1,11 +1,12 @@
 import { DeleteOutlined, EditOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { Button, Collapse, Empty, Input, Modal, Pagination, Dropdown, Select, Space, Table, Tag, Tooltip, Tree, message } from 'antd';
 import type { DataNode } from 'antd/es/tree';
 import type { ColumnsType } from 'antd/es/table';
 import type { ProjectCheck } from '../types';
-import { api } from '../api/client';
+import { api, deleteSelectedTests, type BlockedCheck } from '../api/client';
 import { AssignmentFields, blank, catalogUrl, groupChecks, selectionKey, useCatalogUpdates, useLabel, type Folder } from './catalog';
 import { useProjectShell } from '../shell/ProjectShellContext';
 import { ErrorState, LoadingState } from '../design-system';
@@ -16,7 +17,8 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
   open: (id: string) => void; columns: (rows: ProjectCheck[]) => ColumnsType<ProjectCheck>;
 }) {
   const l = useLabel();
-  const { catalog } = useProjectShell();
+  const { t } = useTranslation();
+  const { catalog, removeChecks } = useProjectShell();
   const url = catalogUrl(projectId);
   const key = selectionKey(projectId);
   const [selected, selectModule] = useState(() => localStorage.getItem(key) || 'all');
@@ -29,6 +31,8 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
   const [page, setPage] = useState(1);
   const [picked, pick] = useState<string[]>([]);
   const [moving, setMoving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [blocked, setBlocked] = useState(new Map<string, BlockedCheck>());
   const [target, setTarget] = useState(blank);
   const [folder, setFolder] = useState<(Folder & { newParentName?: string })>();
   const [parentSearch, setParentSearch] = useState('');
@@ -131,6 +135,30 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
   const visible = checks.filter(t => (selected === 'none' ? !t.moduleId : !current || catalog.ancestors(t.moduleId).includes(selected))
     && (!status || (t.lastRunStatus || 'NONE') === status) && catalog.matches(t, query));
   const entries = groupChecks(visible);
+  const selection = new Set(picked);
+  const selectedChecks = checks.filter(check => selection.has(check.id));
+  const hiddenCount = picked.length - visible.filter(check => selection.has(check.id)).length;
+  const stale = picked.length !== selectedChecks.length;
+  async function deleteBatch() {
+    if (busy || !writable || !picked.length || stale || blocked.size) return;
+    setBusy(true);
+    try {
+      const { count } = await deleteSelectedTests(projectId, picked);
+      removeChecks(picked);
+      setConfirmDelete(false);
+      pick([]);
+      message.success(t('batchDelete.success', { total: count }));
+    } catch (error) {
+      const data = axios.isAxiosError<{ code?: string; blocked?: BlockedCheck[] }>(error) ? error.response?.data : undefined;
+      if (data?.code === 'CHECKS_IN_USE' && data.blocked) {
+        setBlocked(new Map(data.blocked.map(item => [item.id, item])));
+      } else {
+        message.error(data?.code === 'STALE_SELECTION' ? t('batchDelete.stale') : t('batchDelete.failed'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
   function table(rows: ProjectCheck[]) {
     return <Table<ProjectCheck> className="wt-project-checks-table" dataSource={rows} columns={columns(rows)}
       rowKey="id" scroll={{ x: 1060 }} pagination={rows.length > 30 ? {pageSize:30, showSizeChanger:false} : false}
@@ -180,7 +208,10 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
         <Select style={{minWidth:125}} value={status} onChange={v => { setStatus(v); setPage(1); }}
           options={['','PASSED','FAILED','NONE','RUNNING','PENDING'].map((value,i) => ({ value,
             label:[l('全部状态','All statuses'),l('通过','Passed'),l('失败','Failed'),l('尚未运行','Never run'),l('运行中','Running'),l('排队中','Pending')][i] }))} />
-        {picked.length > 0 && <><Button onClick={() => { setTarget(blank); setMoving(true); }}>{move} ({picked.length})</Button>
+        {writable && picked.length > 0 && <><Button onClick={() => { setTarget(blank); setMoving(true); }}>{move} ({picked.length})</Button>
+          <Button danger icon={<DeleteOutlined />} onClick={() => { setBlocked(new Map()); setConfirmDelete(true); }}>
+            {t('batchDelete.action')} ({picked.length})
+          </Button>
           <Button type="link" onClick={() => pick([])}>{l('清空选择','Clear selection')}</Button></>}
       </div>
       {!visible.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -268,6 +299,33 @@ export function CheckDirectory({ projectId, checks, writable, reload, open, colu
           catalog.modules.some(m => m.parentId === deleting.id) &&
           <p>{l('子模块将自动上移一级，同名时加序号。','Submodules will move up one level. Duplicate names will be numbered.')}</p>}
       </>}
+    </Modal>
+    <Modal open={writable && confirmDelete} title={t('batchDelete.title', { total: picked.length })}
+      cancelText={t('common.cancel')} okText={t('batchDelete.confirm')} confirmLoading={busy}
+      cancelButtonProps={{ disabled: busy }} okButtonProps={{ danger: true, disabled: stale || !picked.length || blocked.size > 0 }}
+      onCancel={() => { if (!busy) setConfirmDelete(false); }} onOk={deleteBatch}>
+      <p>{t('batchDelete.warning', { runs: selectedChecks.reduce((sum, check) => sum + check.runCount, 0) })}</p>
+      {hiddenCount > 0 && <p><strong>{t('batchDelete.hidden', { total: hiddenCount })}</strong></p>}
+      {stale && <p role="alert">{t('batchDelete.stale')}</p>}
+      {blocked.size > 0 && <div role="alert">
+        {t('batchDelete.blocked', { total: blocked.size })}
+        {blocked.size < picked.length && <Button type="link" onClick={() => {
+          pick(picked.filter(id => !blocked.has(id)));
+          setBlocked(new Map());
+        }}>{t('batchDelete.exclude')}</Button>}
+      </div>}
+      <ul className="catalog-delete-list">
+        {selectedChecks.map(check => {
+          const conflict = blocked.get(check.id);
+          return <li key={check.id}>
+            <strong>{check.name}</strong>
+            <div className="catalog-muted">{catalog.path(check.moduleId)}</div>
+            {conflict?.reasons.map(reason => <div key={reason} className="catalog-duplicate">
+              {t(`batchDelete.reason.${reason}`, { suite: conflict.suite })}
+            </div>)}
+          </li>;
+        })}
+      </ul>
     </Modal>
     <Modal open={moving} okText={l('确认移动','Move')} cancelText={cancel} title={move + ' (' + picked.length + ')'} onCancel={() => setMoving(false)} confirmLoading={busy}
       onOk={() => submit(() => api.patch(url + '/checks',{ids:picked,...target}))}>

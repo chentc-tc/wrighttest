@@ -384,6 +384,15 @@ export const getTest = (id: string) =>
 export const deleteTest = (id: string) =>
   api.delete(`/tests/${id}`);
 
+export type BlockedCheck = {
+  id: string;
+  reasons: ('suite' | 'schedule' | 'authentication' | 'active')[];
+  suite?: string;
+};
+
+export const deleteSelectedTests = (projectId: string, testIds: string[]) =>
+  api.post<{ count: number }>(`/projects/${projectId}/tests/batch-delete`, { testIds }).then(r => r.data);
+
 export const importTestSpec = (projectId: string, code: string, name?: string) =>
   api.post<{ test: Test; parsedSteps: number }>(`/projects/${projectId}/import`, { code, name }).then((r) => r.data);
 

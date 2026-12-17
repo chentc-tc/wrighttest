@@ -79,6 +79,48 @@ function dataCases() {
   ];
 }
 
+test('batch deletion is project scoped, atomic and refuses referenced or active checks', async () => {
+  const { user, project } = await createProjectAccess();
+  const other = await createProjectAccess();
+  const app = await buildApp(user.id, user.email);
+  const projectId = project.id;
+  const url = '/projects/' + projectId + '/tests/batch-delete';
+  const remove = (testIds: string[]) => app.inject({ method: 'POST', url, payload: { testIds } });
+  try {
+    const create = (name: string, id = projectId) =>
+      prisma.test.create({ data: { projectId: id, name, url: 'https://fixture.test' } });
+    const [a, b, keep, foreign] = await Promise.all([create('A'), create('B'), create('C'), create('D', other.project.id)]);
+    assert.equal((await remove([])).statusCode, 400);
+    assert.equal((await remove([a.id, foreign.id])).statusCode, 409);
+    const membership = { projectId, userId: user.id };
+    await prisma.projectMember.updateMany({ where: membership, data: { role: 'VIEWER' } });
+    assert.equal((await remove([a.id])).statusCode, 403);
+    await prisma.projectMember.updateMany({ where: membership, data: { role: 'EDITOR' } });
+    const suite = await prisma.suite.create({ data: { projectId, name: 'Linked', testIds: [b.id] } });
+    const schedule = await prisma.schedule.create({ data: { projectId, testId: b.id, cron: '0 0 * * *', name: 'Linked', enabled: false } });
+    const env = await prisma.environment.create({ data: { projectId, name: 'Local' } });
+    const auth = await prisma.projectAuthState.create({ data: { projectId, environmentId: env.id, authCheckId: b.id } });
+    const run = await prisma.testRun.create({ data: { testId: b.id, status: 'PENDING' } });
+    const conflict = await remove([a.id, b.id]);
+    assert.equal(conflict.statusCode, 409);
+    assert.deepEqual(conflict.json().blocked, [{ id: b.id, suite: 'Linked', reasons: ['suite', 'schedule', 'authentication', 'active'] }]);
+    assert.equal(await prisma.test.count({ where: { projectId } }), 3);
+    await prisma.projectAuthState.delete({ where: { id: auth.id } });
+    await prisma.schedule.delete({ where: { id: schedule.id } });
+    await prisma.suite.delete({ where: { id: suite.id } });
+    await prisma.testRun.update({ where: { id: run.id }, data: { status: 'RUNNING' } });
+    assert.equal((await remove([a.id, b.id])).statusCode, 409);
+    await prisma.testRun.update({ where: { id: run.id }, data: { status: 'PASSED' } });
+    assert.deepEqual((await remove([a.id, b.id, a.id])).json(), { count: 2 });
+    assert.equal(await prisma.testRun.count({ where: { id: run.id } }), 0);
+    assert.equal(await prisma.test.count({ where: { id: { in: [keep.id, foreign.id] } } }), 2);
+  } finally {
+    await app.close();
+    await cleanup(projectId, user.id);
+    await cleanup(other.project.id, other.user.id);
+  }
+});
+
 test('suite membership, history and guarded deletion respect roles and references', async () => {
   const { user, project } = await createProjectAccess();
   const app = await buildApp(user.id, user.email);

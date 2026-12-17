@@ -564,7 +564,7 @@ export default function ProjectPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { project: shellProject, removeCheck, reloadProject, applyCheckOrder } = useProjectShell();
+  const { project: shellProject, removeChecks, reloadProject, applyCheckOrder } = useProjectShell();
   const { reloadProjects } = useAppShell();
   const projectChecks = shellProject.tests;
   const [confirmModal, confirmModalContextHolder] = Modal.useModal();
@@ -1387,7 +1387,7 @@ export default function ProjectPage() {
 
   const handleDeleteCheck = async (testId: string) => {
       await deleteTest(testId);
-      removeCheck(testId);
+      removeChecks([testId]);
       message.success(t('project.checkDeleted'));
   };
 

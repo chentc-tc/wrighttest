@@ -6,7 +6,7 @@ export type ProjectShellOutletContext = {
   project: ProjectWorkspace;
   catalog: Directory;
   reloadProject: () => Promise<void>;
-  removeCheck: (testId: string) => void;
+  removeChecks: (testIds: string[]) => void;
   applyCheckOrder: (checkIds: string[]) => void;
 };
 
