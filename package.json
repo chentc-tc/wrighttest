@@ -24,13 +24,13 @@
     "dev:backend": "npm run dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "trace:local": "npm run dev -w frontend -- --mode remote-trace",
-    "i18n:check": "node scripts/check-locales.mjs",
+    "i18n:check": "node tests/scripts/check-locales.mjs",
     "test:e2e:typecheck": "tsc --noEmit -p e2e/tsconfig.json",
     "test:e2e": "dotenv -e .env -- playwright test --config=e2e/playwright.config.ts",
     "test:e2e:integration": "E2E_INTEGRATION=1 npm run test:e2e --",
-    "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs",
-    "test:e2e:isolated:integration": "E2E_INTEGRATION=1 node scripts/run-isolated-e2e.mjs",
-    "screenshots:capture": "node scripts/capture-product-screenshots.mjs"
+    "test:e2e:isolated": "node tests/scripts/run-isolated-e2e.mjs",
+    "test:e2e:isolated:integration": "node tests/scripts/run-isolated-e2e.mjs --integration",
+    "screenshots:capture": "node tests/scripts/capture-product-screenshots.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

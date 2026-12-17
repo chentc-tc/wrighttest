@@ -886,7 +886,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                 <div style={{ flex: '1 1 320px', minWidth: 0, display: 'grid', gap: 4 }}>
                   {step.action === 'handleDialog' ? (
                     <Select disabled={readOnly} value={step.value} style={{ width: '100%' }} onChange={value => updateStep(index, { value })}
-                      options={['accept','dismiss'].map(value => ({ value, label: t('step.' + value) }))} />
+                      options={[{ value: 'accept', label: t('step.accept') }, { value: 'dismiss', label: t('step.dismiss') }]} />
                   ) : step.action === 'uploadFile' ? (
                     <Input.Password disabled={readOnly} value={step.value ?? ''} placeholder="{{UPLOAD_1}}"
                       onChange={event => updateStep(index, { value: event.target.value })} />

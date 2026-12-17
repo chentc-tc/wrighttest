@@ -205,7 +205,8 @@ export async function createSuiteRun(suite: SuiteLike, options: {
   return { suiteRun: safeSuiteRun(created.suiteRun as unknown as Record<string, unknown>), runs: created.created };
 }
 
-async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[]) {
+// The restart integration test also exercises this transaction before the next job is enqueued.
+export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[]) {
   const run = await tx.testRun.findUnique({ where: { id: testRunId }, select: { suiteRunId: true, suiteOrder: true } });
   if (!run?.suiteRunId || run.suiteOrder === null) return null;
   const suiteRun = await tx.suiteRun.findUnique({ where: { id: run.suiteRunId } });

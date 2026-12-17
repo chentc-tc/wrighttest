@@ -1,6 +1,6 @@
-import { startTestWorker, stopTestWorker } from '../src/queue/worker';
-import prisma from '../src/prisma';
-import redis from '../src/redis';
+import { startTestWorker, stopTestWorker } from '../../backend/src/queue/worker';
+import prisma from '../../backend/src/prisma';
+import redis from '../../backend/src/redis';
 
 let stopping = false;
 

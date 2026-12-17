@@ -54,13 +54,13 @@ node node_modules/typescript/bin/tsc -p frontend --noEmit
 # 以下四个进程分别启动
 node --env-file=.env --import tsx backend/src/index.ts
 node --env-file=.env node_modules/vite/bin/vite.js frontend --host 127.0.0.1 --strictPort
-node --env-file=.env scripts/soft-assertion-fixture.mjs
-node --env-file=.env scripts/parallel-execution-local.mjs --fixture
+node --env-file=.env tests/fixtures/soft-assertion-fixture.mjs
+node --env-file=.env tests/scripts/parallel-execution-local.mjs --fixture
 # 测试。joint 后缀替换为本轮 report 文件名中的八位值
-node --env-file=.env scripts/parallel-execution-local.mjs --joint
-node --env-file=.env scripts/verify-soft-assertions.mjs joint-bae64806
-node --env-file=.env scripts/parallel-execution-local.mjs --boundaries
-node --env-file=.env scripts/verify-soft-assertions.mjs A02 A01 A03 A06 A09 A10-fill A10
+node --env-file=.env tests/scripts/parallel-execution-local.mjs --joint
+node --env-file=.env tests/scripts/verify-soft-assertions.mjs joint-bae64806
+node --env-file=.env tests/scripts/parallel-execution-local.mjs --boundaries
+node --env-file=.env tests/scripts/verify-soft-assertions.mjs A02 A01 A03 A06 A09 A10-fill A10
 $env:RUN_PARALLEL_BROWSER_REGRESSION='1'
 node --env-file=.env --import tsx --test backend/tests/run-execution.test.ts backend/tests/suite-configuration.test.ts
 ```

@@ -22,11 +22,11 @@ npm.cmd exec -- dotenv -e .env -- npm.cmd run prisma:deploy -w backend
 npm.cmd exec -- dotenv -e .env -- npm.cmd run prisma:seed -w backend
 node node_modules/dotenv-cli/cli.js -e .env -- node node_modules/tsx/dist/cli.mjs backend/src/index.ts
 npm.cmd run dev -w frontend
-node node_modules/dotenv-cli/cli.js -e .env -- node scripts/parallel-execution-local.mjs --fixture
+node node_modules/dotenv-cli/cli.js -e .env -- node tests/scripts/parallel-execution-local.mjs --fixture
 ```
 
 普通基准使用一个 worker，每种配置三轮。另开第二个 worker 运行 `--advanced`，覆盖跨套件和单条并发、显式变量传递、认证隔离和过期会话。Windows 的 `--crash` 探针需独占所保留的本地 backend worker，它只终止经过进程树验证的专用 Chromium。原始报告保存到 `node_modules/.cache/parallel-31/report-*.json`，数据库里可用对应 Run ID 查看 Trace 和截图。
-并发测试使用互不相同的测试记录。执行 `node node_modules/dotenv-cli/cli.js -e .env -- node scripts/parallel-execution-local.mjs` 前将临时实例的全局上限设为至少 4，确认 Worker 容量充足。
+并发测试使用互不相同的测试记录。执行 `node node_modules/dotenv-cli/cli.js -e .env -- node tests/scripts/parallel-execution-local.mjs` 前将临时实例的全局上限设为至少 4，确认 Worker 容量充足。
 
 ## 全局正式 Run 上限
 

@@ -3,10 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { root, npmCommand } from './workspace.mjs';
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const root = path.resolve(backendRoot, '..');
 const require = createRequire(import.meta.url);
 const { config } = require('dotenv');
 const dotenvExpand = require('dotenv-expand');
@@ -21,7 +19,8 @@ if (!['localhost', '127.0.0.1', '::1'].includes(sourceUrl.hostname)) {
 }
 
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-const databaseName = `wrighttest_unit_${suffix}`;
+const scheduling = process.argv.includes('--scheduling');
+const databaseName = `wrighttest_${scheduling ? "process" : "unit"}_${suffix}`;
 const dbUrl = new URL(sourceUrl);
 dbUrl.pathname = `/${databaseName}`;
 const adminUrl = new URL(sourceUrl);
@@ -52,7 +51,9 @@ try {
   await admin.$disconnect();
   run('npm', ['run', 'prisma:deploy', '-w', 'backend'], environment);
   run('npm', ['run', 'prisma:seed', '-w', 'backend'], environment);
-  const tests = run('npm', ['run', 'test:unit:isolated', '-w', 'backend'], environment, true);
+  const tests = scheduling
+    ? run(process.execPath, ['--import', 'tsx', '--test', 'backend/tests/process-scheduling.test.ts'], environment, true)
+    : run('npm', ['run', 'test:unit:isolated', '-w', 'backend'], environment, true);
   exitCode = tests.status ?? 1;
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
@@ -75,6 +76,7 @@ try {
 process.exitCode = exitCode;
 
 function run(command, args, env, allowFailure = false) {
+  if (command === 'npm') [command, args] = npmCommand(args);
   const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit' });
   if (!allowFailure && result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed with status ${result.status}`);
   return result;

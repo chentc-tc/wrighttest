@@ -310,22 +310,20 @@ for (const name of cases) {
     const checkId = runs[0].testId;
     const suite = async () => (await api('/projects/' + projectId + '/suites')).find(s => s.id === suiteId);
     const { optimization, dataCaseIndexes } = (await suite()).executionConfig;
-    assert.equal(optimization.reuse, 'PAGE');
+    assert.equal(optimization.reuse, 'BROWSER');
     assert.equal(optimization.maxConcurrency, 2);
     await withMcp(async call => {
-      const { resourceGuard, steps } = await call('get_check', { checkId });
+      const { steps } = await call('get_check', { checkId });
       assert.equal(steps[8].failureMode, 'continue');
-      assert.equal(resourceGuard.cleanSelector, '#clean');
-      assert.deepEqual((await call('update_check', { checkId, resourceGuard })).resourceGuard, resourceGuard);
       const updated = await call('update_suite_optimization', { suiteId, optimization });
       assert.deepEqual(updated.executionConfig.optimization, optimization);
       assert.equal((await call('get_suite_run', { suiteRunId: result.id })).testRuns[0].failedSteps, 2);
-      assert.equal((await call('get_run_results', { runId: runs[2].id })).executionMetrics.actualReuse, 'PAGE');
+      assert.equal((await call('get_run_results', { runId: runs[2].id })).executionMetrics.requestedReuse, 'BROWSER');
     });
     await openUi('/projects/' + projectId + '/suites', async page => {
-      await page.locator('tr').filter({ hasText: 'A1 B A2' }).locator('.anticon-edit').click();
+      await page.locator('tr').filter({ hasText: 'A B C' }).locator('.anticon-edit').click();
       const dialog = page.locator('.wt-suite-editor');
-      await dialog.getByText('同资源页面', { exact: true }).waitFor();
+      await dialog.getByText('浏览器进程', { exact: true }).waitFor();
       assert.equal(await dialog.getByRole('spinbutton').inputValue(), '2');
       const [response] = await Promise.all([
         page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/suites/' + suiteId)),

@@ -4,10 +4,9 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { root, npmCommand } from './workspace.mjs';
 import fs from 'node:fs/promises';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const { config } = require('dotenv');
 const dotenvExpand = require('dotenv-expand');
@@ -41,7 +40,7 @@ const outputDir = path.resolve(process.env.WRIGHTTEST_SCREENSHOT_OUTPUT_DIR || p
 const siteSource = path.resolve(process.env.WRIGHTTEST_SITE_SOURCE || '/Users/alekfilippov/Documents/project/wrighttest.com-source');
 const siteImagesDir = path.join(siteSource, 'public/images/screenshots');
 const reportPath = path.join(outputDir, 'capture-report.json');
-const manifestPath = path.join(root, 'scripts/screenshot-manifest.json');
+const manifestPath = path.join(root, 'tests/fixtures/screenshot-manifest.json');
 const viewport = {
   width: Number(process.env.WRIGHTTEST_SCREENSHOT_WIDTH || 1440),
   height: Number(process.env.WRIGHTTEST_SCREENSHOT_HEIGHT || 900)
@@ -85,15 +84,16 @@ try {
   databaseCreated = true;
 
   run('npm', ['run', 'prisma:deploy', '-w', 'backend'], { env: environment });
-  run(process.execPath, [path.join(root, 'node_modules/tsx/dist/cli.mjs'), 'backend/scripts/seed-screenshot-demo.ts'], { env: environment });
+  run(process.execPath, ['--import', 'tsx', 'tests/fixtures/seed-screenshot-demo.ts'], { env: environment });
 
-  backend = spawn(process.execPath, [path.join(root, 'node_modules/tsx/dist/cli.mjs'), 'src/index.ts'], {
+  backend = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: path.join(root, 'backend'), env: environment, stdio: 'inherit'
   });
   await waitForHealth(`http://127.0.0.1:${backendPort}/health/db`, backend);
 
-  frontend = spawn('npm', ['run', 'dev', '-w', 'frontend', '--', '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort'], {
-    cwd: root,
+  const vite = path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js');
+  frontend = spawn(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(frontendPort), '--strictPort'], {
+    cwd: path.join(root, 'frontend'),
     env: { ...environment, VITE_BACKEND_URL: `http://127.0.0.1:${backendPort}` },
     stdio: 'inherit'
   });
@@ -273,6 +273,7 @@ async function maskDemoAccount(page, email) {
 }
 
 function run(command, args, { env }) {
+  if (command === 'npm') [command, args] = npmCommand(args);
   const result = spawnSync(command, args, { cwd: root, env, stdio: 'inherit' });
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed with status ${result.status}`);
 }

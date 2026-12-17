@@ -163,7 +163,7 @@ function validateRequiredStepFields(step: Step, t: (key: string) => string): Ste
       return /^-?\d{1,5},-?\d{1,5}$/.test(step.value ?? '') ? null : { message: t('step.action.scroll') };
     case 'switchTab':
     case 'closeTab':
-      return /^\d{1,3}$/.test(step.value ?? '') ? null : { message: t('step.action.' + step.action) };
+      return /^\d{1,3}$/.test(step.value ?? '') ? null : { message: t(`step.action.${step.action}`) };
     case 'waitForURL':
     case 'waitForResponse':
       return step.value?.trim() ? null : { message: t('step.urlFragment') };

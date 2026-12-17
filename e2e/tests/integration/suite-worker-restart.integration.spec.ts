@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import path from 'node:path';
 import { expect, test } from '../support/workspace';
 import { testQueue } from '../../../backend/src/queue/queue';
 import { buildTestRunJobId } from '../../../backend/src/queue/batch-sequencer';
@@ -77,8 +76,7 @@ async function waitForCondition<T>(read: () => Promise<T>, predicate: (value: T)
 }
 
 async function startWorker() {
-  const tsxCli = path.join(process.cwd(), 'node_modules/tsx/dist/cli.mjs');
-  const child = spawn(process.execPath, [tsxCli, 'backend/scripts/suite-worker-process.ts'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'tests/fixtures/suite-worker-process.ts'], {
     cwd: process.cwd(),
     env: process.env,
     detached: process.platform !== 'win32',

@@ -1,5 +1,5 @@
 import bcrypt from 'bcrypt';
-import prisma from '../src/prisma';
+import prisma from '../../backend/src/prisma';
 
 async function main() {
   const email = process.env.ADMIN_EMAIL;

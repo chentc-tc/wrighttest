@@ -4,10 +4,9 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { root, npmCommand } from './workspace.mjs';
 import fs from 'node:fs/promises';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const { config } = require('dotenv');
 const dotenvExpand = require('dotenv-expand');
@@ -25,7 +24,12 @@ if (!['localhost', '127.0.0.1', '::1'].includes(adminUrl.hostname)) {
 }
 
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-const workerRestartScenario = process.argv.some((argument) => argument.endsWith('suite-worker-restart.integration.spec.ts'));
+const testArgs = process.argv.slice(2);
+if (testArgs[0] === '--integration') {
+  process.env.E2E_INTEGRATION = '1';
+  testArgs.shift();
+}
+const workerRestartScenario = testArgs.some((argument) => argument.endsWith('suite-worker-restart.integration.spec.ts'));
 const databaseName = `wrighttest_e2e_${suffix}`;
 const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'wrighttest-e2e-'));
 const databaseUrl = new URL(sourceDatabaseUrl);
@@ -94,14 +98,13 @@ try {
   run('npm', ['run', 'prisma:deploy', '-w', 'backend'], { cwd: root, env: environment });
   run('npm', ['run', 'prisma:seed', '-w', 'backend'], { cwd: root, env: environment });
 
-  backend = spawn(process.execPath, [
-    path.join(root, 'node_modules/tsx/dist/cli.mjs'),
-    'src/index.ts'
-  ], { cwd: path.join(root, 'backend'), env: environment, stdio: 'inherit' });
+  backend = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+    cwd: path.join(root, 'backend'), env: environment, stdio: 'inherit'
+  });
 
   await waitForHealth(`http://127.0.0.1:${backendPort}/health/db`, backend);
   const playwrightCli = require.resolve('@playwright/test/cli');
-  const e2eResult = run(process.execPath, [playwrightCli, 'test', '--config=e2e/playwright.config.ts', ...process.argv.slice(2)], {
+  const e2eResult = run(process.execPath, [playwrightCli, 'test', '--config=e2e/playwright.config.ts', ...testArgs], {
     cwd: root,
     env: environment,
     allowFailure: true
@@ -146,6 +149,7 @@ try {
 process.exitCode = exitCode;
 
 function run(command, args, { cwd, env, allowFailure = false }) {
+  if (command === 'npm') [command, args] = npmCommand(args);
   const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
   if (!allowFailure && result.status !== 0) throw new Error(`${command} ${args.join(' ')} failed with status ${result.status}`);
   return result;

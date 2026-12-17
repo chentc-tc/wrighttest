@@ -24,7 +24,7 @@ Select screens using manifest IDs:
 npm run screenshots:capture -- --screens=dashboard,check-editor,run-results
 ```
 
-Available IDs are in `scripts/screenshot-manifest.json`. The capture report is written to `docs/release/screenshots/capture-report.json`.
+Available IDs are in `tests/fixtures/screenshot-manifest.json`. The capture report is written to `docs/release/screenshots/capture-report.json`.
 
 The default viewport is 1440 x 900. Override dimensions, WebP quality, and the PNG output directory with:
 
@@ -40,8 +40,8 @@ PNG originals are kept under `docs/release/screenshots/`. When the website check
 
 ## Adding a Screen
 
-1. Add a unique ID, title, filename, and intended usage to `scripts/screenshot-manifest.json`.
-2. Add its route to the capture route map in `scripts/capture-product-screenshots.mjs`. Use the seeded project and checks where possible.
+1. Add a unique ID, title, filename, and intended usage to `tests/fixtures/screenshot-manifest.json`.
+2. Add its route to the capture route map in `tests/scripts/capture-product-screenshots.mjs`. Use the seeded project and checks where possible.
 3. Run only the new screen, inspect the PNG at full size, check the generated WebP, and verify it contains no personal data.
 4. Update the website gallery or the relevant MCP section to reference the manifest filename and set descriptive alt text and intrinsic dimensions.
 

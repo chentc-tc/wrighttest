@@ -212,7 +212,16 @@ For repository setup, architecture, and contribution workflow, start here:
 - [Security Guide](./docs/security.md)
 - [Release notes draft](./CHANGELOG.md)
 
-It contains the canonical repo workflow, startup order, and environment rules for WrightTest.
+### Script locations
+
+| Directory | Purpose |
+| --- | --- |
+| [backend/scripts](./backend/scripts/) | Runtime helpers for browser actions, request headers, recording and validation. Ship these with the backend. |
+| [scripts](./scripts/) | Playwright setup and the macOS MCP launcher. |
+| [tests/scripts](./tests/scripts/) | Test runners, localization checks and screenshot tooling. Run the npm commands from the repository root. |
+| [tests/fixtures](./tests/fixtures/) | Test servers, demo data, worker subprocesses and supporting JSON files. |
+
+Use `npm run test:unit -w backend` for isolated backend tests and `npm run test:unit -w backend -- --scheduling` for the dedicated scheduling tests.
 
 ## 🛠 Host Fallback (optional)
 

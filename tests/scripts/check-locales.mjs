@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { root } from './workspace.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const localeDir = path.join(root, 'shared/locales');
@@ -11,7 +10,7 @@ const sourceDir = path.join(root, 'frontend/src');
 const source = JSON.parse(fs.readFileSync(path.join(localeDir, 'en.json'), 'utf8'));
 const chinese = JSON.parse(fs.readFileSync(path.join(localeDir, 'zh-CN.json'), 'utf8'));
 const russian = JSON.parse(fs.readFileSync(path.join(localeDir, 'ru-RU.json'), 'utf8'));
-const exceptions = JSON.parse(fs.readFileSync(path.join(root, 'scripts/i18n-ui-exceptions.json'), 'utf8'));
+const exceptions = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/i18n-ui-exceptions.json'), 'utf8'));
 const errors = [];
 const pluralBases = new Set(Object.keys(source).map((key) => key.replace(/_(zero|one|two|few|many|other)$/, '')));
 

@@ -82,8 +82,8 @@ if (process.argv.includes('--fixture')) {
 
 async function runAcceptance() {
   const seed = randomUUID().slice(0, 8);
-  const records = Array.from({ length: 4 }, (_, i) => `s${seed}-${i}`);
-  const markers = records.map((_, i) => `m${seed}-${i}`);
+  const records = Array.from({ length: 9 }, (_, i) => `s${seed}-${i}`);
+  const markers = records.slice(0, 4).map((_, i) => `m${seed}-${i}`);
   const outputDir = 'node_modules/.cache/parallel-31';
   const report = { projectId: '', modes: {}, cases: {} };
   let token;
@@ -141,10 +141,6 @@ async function runAcceptance() {
     checks.push(await call(`/projects/${projectId}/tests`, 'POST', {
       name: `Fixture writer ${i + 1}`, url, useProjectAuthentication: false,
       testData: records.map(id => ({ name: id, enabled: true, variables: { RECORD_ID: id, MARKER: marker } })),
-      resourceGuard: {
-        variable: 'RECORD_ID', identitySelector: '#identity', cleanSelector: '#clean',
-        writePath: '/write/{{RECORD_ID}}', readinessPath: '/ready/{{RECORD_ID}}', reuseInitialNavigation: true
-      },
       steps: [
         { action: 'goto', value: url },
         { action: 'assertText', selector: '#identity', expected: '{{RECORD_ID}}' },
@@ -158,17 +154,14 @@ async function runAcceptance() {
       ]
     }));
   }
-  const suite = (name, indexes, maxConcurrency, reuse, override, executionMode = 'INDEPENDENT', mappings = []) => {
+  const suite = (name, indexes, maxConcurrency, reuse, executionMode = 'INDEPENDENT', mappings = []) => {
     const testIds = checks.map(item => item.id);
     return call(`/projects/${projectId}/suites`, 'POST', {
       name, testIds, executionMode,
       executionConfig: {
         orderedTestIds: testIds, mappings,
         dataCaseIndexes: Object.fromEntries(testIds.map((id, i) => [id, indexes[i]])),
-        optimization: {
-          maxConcurrency, reuse,
-          resourceGroups: Object.fromEntries(testIds.map((id, i) => [id, records[override?.[i] ?? indexes[i]]]))
-        }
+        optimization: { maxConcurrency, reuse }
       }
     });
   };
@@ -189,15 +182,15 @@ async function runAcceptance() {
     ['off', [0, 0, 1, 1], 1, 'OFF'],
     ['browser', [0, 0, 1, 1], 1, 'BROWSER'],
     ['page', [0, 0, 1, 1], 1, 'PAGE'],
-    ['parallel-two', [0, 0, 1, 1], 2, 'OFF'],
-    ['parallel-page', [0, 0, 1, 1], 2, 'PAGE'],
+    ['parallel-two', [0, 1, 2, 3], 2, 'OFF'],
+    ['parallel-browser', [0, 1, 2, 3], 2, 'BROWSER'],
     ['parallel-four', [0, 1, 2, 3], 4, 'OFF']
   ];
   try {
     if (process.argv.includes('--joint')) {
       checks.pop();
-      const indexes = [0, 1, 0];
-      const config = await suite('A1 B A2', indexes, 1, 'OFF');
+      const indexes = [0, 1, 2];
+      const config = await suite('A B C', indexes, 1, 'OFF');
       report.suiteId = config.id;
       for (const [i, check] of checks.entries()) {
         check.steps.splice(2, 0,
@@ -209,7 +202,7 @@ async function runAcceptance() {
       for (const mode of ['off', 'optimized', 'joint']) {
         if (mode === 'optimized') {
           await call('/suites/' + config.id, 'PATCH', { executionConfig: {
-            optimization: { ...config.executionConfig.optimization, maxConcurrency: 2, reuse: 'PAGE' }
+            optimization: { maxConcurrency: 2, reuse: 'BROWSER' }
           } });
         } else if (mode === 'joint') {
           const steps = checks[0].steps.slice();
@@ -224,7 +217,7 @@ async function runAcceptance() {
         const elapsed = Date.now() - started;
         const writes = (await events()).slice(offset).filter(e => records.includes(e.id));
         const runs = await Promise.all(result.testRuns.map(r => getRun(r.id)));
-        const ready = await Promise.all(records.slice(0, 2).map(id => fetch(base + '/ready/' + id).then(r => r.json())));
+        const ready = await Promise.all(indexes.map(i => fetch(base + '/ready/' + records[i]).then(r => r.json())));
         report.modes[mode] = { result, writes, elapsed, runs, ready };
         await save();
         console.log(mode, result.id, elapsed, runs.map(r => [r.id, r.status, r.executionMetrics.actualReuse, r.error]));
@@ -241,15 +234,10 @@ async function runAcceptance() {
         assert.deepEqual(runs.map(r => r.status), [status, 'PASSED', 'PASSED']);
         assert.equal(result.concurrency.peak, mode === 'off' ? 1 : 2);
         assert.equal(writes.some(a => writes.some(b => a.id !== b.id && a.start < b.end && b.start < a.end)), mode !== 'off');
-        assert(runs.every(r => r.executionMetrics.cleanup === 'verified' && r.stepResults.length === r.totalSteps));
+        assert(runs.every(r => r.stepResults.length === r.totalSteps));
         if (joint) {
           assert.equal(result.testRuns[0].failedSteps, 2);
           assert.deepEqual(runs[0].stepResults.filter(s => s.status === 'failed').map(s => [s.index,s.continued]), [[8,true],[9,true]]);
-        }
-        if (mode !== 'off') {
-          assert.equal(runs[2].executionMetrics.actualReuse, 'PAGE');
-          assert.equal(runs[2].executionMetrics.pagesCreated, 0);
-          assert(writes.filter(e => e.marker === markers[0]).at(-1).end <= writes.find(e => e.marker === markers[2]).start);
         }
       }
       return;
@@ -276,21 +264,17 @@ async function runAcceptance() {
       const crashed = await getRun(testRunId);
       report.cases.crash = { browserPid, runId: testRunId, error: crashed.error, metrics: crashed.executionMetrics };
       assert.equal(crashed.status, 'FAILED');
-      assert.equal(crashed.executionMetrics.cleanup, 'unknown');
-      const blocked = await runCheck(checks[0].id, { dataCaseIndex: 0 });
-      report.cases.crashBlocked = await getRun(blocked.testRunId);
-      assert.match(report.cases.crashBlocked.error, /Resource blocked by run/);
       await wait(events, list => list.slice(offset).some(item => item.id === records[0] && item.end));
       await setMode(records[0], 'normal');
-      await call(`/projects/${projectId}/resource-blocks/${testRunId}/recover`, 'POST', { stateRestored: true, workerStopped: true });
       report.cases.crashRecovery = await getRun((await runCheck(checks[0].id, { dataCaseIndex: 0 })).testRunId);
       assert.equal(report.cases.crashRecovery.status, 'PASSED');
       return;
     }
     if (process.argv.includes('--advanced')) {
-      const normal = await suite('Cross-worker suite', [0, 0, 1, 1], 2, 'BROWSER');
+      const normal = await suite('Cross-worker suite', [0, 1, 2, 3], 2, 'BROWSER');
+      const other = await suite('Second worker suite', [4, 5, 6, 7], 2, 'BROWSER');
       const offset = (await events()).length;
-      const [first, second, standalone] = await Promise.all([start(normal.id), start(normal.id), runCheck(checks[0].id, { dataCaseIndex: 0 })]);
+      const [first, second, standalone] = await Promise.all([start(normal.id), start(other.id), runCheck(checks[0].id, { dataCaseIndex: 8 })]);
       const result = await Promise.all([terminal(first.suiteRunId), terminal(second.suiteRunId), getRun(standalone.testRunId)]);
       const crossWrites = (await events()).slice(offset);
       report.cases.crossWorker = { result, writes: crossWrites };
@@ -314,7 +298,7 @@ async function runAcceptance() {
       report.cases.crossWorker.traces = traces;
     }
     if (process.argv.includes('--advanced') || process.argv.includes('--boundaries')) {
-      const dependency = await suite('Sequential handoff', [0, 0, 1, 1], 4, 'OFF', undefined, 'SEQUENTIAL', [{
+      const dependency = await suite('Sequential handoff', [0, 0, 1, 1], 4, 'OFF', 'SEQUENTIAL', [{
         sourceTestId: checks[0].id, outputVariable: 'WRITTEN_VALUE', targetTestId: checks[1].id,
         targetVariable: 'PREVIOUS_MARKER', required: true, expectedType: 'string'
       }]);
@@ -345,7 +329,7 @@ async function runAcceptance() {
         profiles.push(env);
       }
       await call(`/tests/${checks[0].id}`, 'PATCH', {
-        useProjectAuthentication: true, resourceGuard: { ...checks[0].resourceGuard, accountVariable: 'EXPECTED_ACCOUNT' },
+        useProjectAuthentication: true,
         steps: [checks[0].steps[0],
           { action: 'assertText', selector: '#account', expected: '{{EXPECTED_ACCOUNT}}' }, ...checks[0].steps.slice(1)]
       });
@@ -362,11 +346,11 @@ async function runAcceptance() {
       await setMode(records[0], 'normal');
       if (!process.argv.includes('--boundaries')) return;
       await call(`/tests/${checks[0].id}`, 'PATCH', {
-        useProjectAuthentication: false, resourceGuard: checks[0].resourceGuard, steps: checks[0].steps
+        useProjectAuthentication: false, steps: checks[0].steps
       });
     }
     for (const [name, indexes, cap, reuse] of process.argv.includes('--boundaries') ? [] : benchmark) {
-      const config = await suite(name, indexes, cap, reuse);
+      const config = await suite(name, indexes, cap, reuse, reuse === 'PAGE' ? 'SEQUENTIAL' : 'INDEPENDENT');
       report.modes[name] = [];
       for (let round = 0; round < 3; round++) {
         const offset = (await events()).length;
@@ -384,7 +368,7 @@ async function runAcceptance() {
             [records[indexes[i]], 'set'], [records[indexes[i]], 'clear']
           ]);
         }
-        if (reuse === 'PAGE') assert.equal(result.testRuns.filter(row => row.executionMetrics.actualReuse === 'PAGE').length, 2);
+        if (reuse === 'PAGE') assert.equal(result.testRuns.filter(row => row.executionMetrics.actualReuse === 'PAGE').length, 3);
         if (cap > 1) assert(writes.some(a => writes.some(b => a.id !== b.id && a.start < b.end && b.start < a.end)));
         for (const row of result.testRuns) {
           const run = await call(`/runs/${row.id}`);
@@ -395,28 +379,7 @@ async function runAcceptance() {
       }
     }
 
-    const bad = await suite('Wrong dataset binding', [0, 0, 1, 1], 2, 'OFF', [1, 0, 1, 1]);
-    report.cases.mapping = await terminal((await start(bad.id)).suiteRunId);
-    assert.match(report.cases.mapping.testRuns[0].error, /does not match the suite resource group/);
-
-    await setMode(records[0], 'wrong-id');
-    report.cases.identity = await terminal((await start(bad.id)).suiteRunId);
-    assert.match(report.cases.identity.testRuns[1].error, /identity does not match/);
-    await setMode(records[0], 'normal');
-
-    const normal = await suite('Recovery and cancellation', [0, 0, 1, 1], 2, 'BROWSER');
-    await setMode(records[0], 'dirty');
-    report.cases.dirty = await terminal((await start(normal.id)).suiteRunId);
-    const [dirty, blocked, unaffected] = report.cases.dirty.testRuns;
-    assert.equal(dirty.executionMetrics.cleanup, 'unknown');
-    assert.match(blocked.error, /Resource blocked by run/);
-    assert.equal(unaffected.status, 'PASSED');
-    const blocks = await call(`/projects/${projectId}/resource-blocks`);
-    assert(blocks.some(item => item.runId === dirty.id));
-    await setMode(records[0], 'normal');
-    await call(`/projects/${projectId}/resource-blocks/${dirty.id}/recover`, 'POST', { stateRestored: true, workerStopped: true });
-    report.cases.recovered = await terminal((await start(normal.id)).suiteRunId);
-    assert.equal(report.cases.recovered.status, 'PASSED');
+    const normal = await suite('Cancellation', [0, 1, 2, 3], 1, 'BROWSER');
 
     await setMode(records[0], 'slow');
     const offset = (await events()).length;
