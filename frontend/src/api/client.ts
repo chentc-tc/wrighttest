@@ -94,6 +94,17 @@ export const api = axios.create({
 
 export type RunCapacity = { runLimit: number; runRevision: number; active: number; workerLimits: number[]; effectiveLimit: number };
 export const getRunCapacity = () => api.get<RunCapacity>('/instance/settings/runs').then(r => r.data);
+export type BrowserSessionSettings = {
+  sessionLimit: number;
+  sessionUserLimit: number;
+  sessionIdleMinutes: number;
+  sessionMaxMinutes: number;
+  sessionRevision: number;
+};
+const sessionSettingsUrl = '/instance/settings/browser-sessions';
+export const getBrowserSessionSettings = () => api.get<BrowserSessionSettings>(sessionSettingsUrl).then(r => r.data);
+export const setBrowserSessionSettings = (settings: BrowserSessionSettings) =>
+  api.patch<BrowserSessionSettings>(sessionSettingsUrl, settings).then(r => r.data);
 export const setRunCapacity = (runLimit: number, runRevision: number) =>
   api.patch<RunCapacity>('/instance/settings/runs', { runLimit, runRevision }).then(r => r.data);
 

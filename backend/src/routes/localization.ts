@@ -4,6 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { workerCapacity } from '../queue/worker-capacity';
+import { browserSessionSettingsSchema, getBrowserSessionSettings } from '../services/browser-session-settings';
 import prisma from '../prisma';
 import { getAuthUser, isProtectedAdminEmail } from '../utils/project-access';
 
@@ -360,6 +361,25 @@ export async function localizationRoutes(fastify: FastifyInstance) {
     if (!changed.count) return reply.status(409).send({ error: 'Settings changed. Reload and retry.' });
     request.log.info({ actor: getAuthUser(request).userId, runLimit, runRevision }, 'Updated global Run limit');
     return capacity();
+  });
+
+  fastify.get('/instance/settings/browser-sessions', async (request, reply) => {
+    if (!await requireInstanceAdmin(request, reply)) return;
+    return getBrowserSessionSettings();
+  });
+
+  fastify.patch('/instance/settings/browser-sessions', async (request, reply) => {
+    if (!await requireInstanceAdmin(request, reply)) return;
+    const parsed = browserSessionSettingsSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid browser session settings' });
+    const { sessionRevision, ...settings } = parsed.data;
+    const updated = await prisma.instanceSettings.updateMany({
+      where: { id: 1, sessionRevision },
+      data: { ...settings, sessionRevision: { increment: 1 } }
+    });
+    if (!updated.count) return reply.code(409).send({ error: 'Settings changed. Reload and retry.' });
+    request.log.info({ actor: getAuthUser(request).userId, ...settings }, 'Updated browser session settings');
+    return getBrowserSessionSettings();
   });
 
   fastify.patch('/instance/settings/language', async (request, reply) => {

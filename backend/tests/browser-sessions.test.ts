@@ -14,11 +14,12 @@ after(async () => {
   redis.disconnect();
 });
 
-function fakeBrowserHarness() {
+function fakeBrowserHarness(beforeNavigation?: () => Promise<void>) {
   const contexts: Array<{ closed: boolean; page: FakePage }> = [];
   const browser = {
     async newContext() {
       const page = new FakePage();
+      page.beforeNavigation = beforeNavigation;
       const state = { closed: false, page };
       contexts.push(state);
       return {
@@ -44,10 +45,12 @@ function fakeBrowserHarness() {
 }
 
 class FakePage {
+  beforeNavigation?: () => Promise<void>;
   private currentUrl = 'about:blank';
   sent: unknown[] = [];
   paused?: (event: {requestId:string;request:{url:string;headers:object}}) => Promise<void>;
   async goto(url: string) {
+    await this.beforeNavigation?.();
     if (url.includes('broken')) throw new Error('navigation failed');
     await this.paused?.({requestId:'test',request:{url,headers:{}}});
     this.currentUrl = url;
@@ -217,6 +220,69 @@ test('missing and ambiguous locators fail clearly without recording a step or re
   );
   assert.deepEqual((await manager.snapshot(session.id, 'user-a', 'project-a')).actions, [{ action: 'goto', value: 'https://example.com/' }]);
   await manager.closeAll();
+});
+
+test('preflight quotas count each loading context once and honor updates across projects', async () => {
+  let resume!: () => void;
+  let entered!: () => void;
+  const waiting = new Promise<void>(resolve => { resume = resolve; });
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let first = true;
+  const harness = fakeBrowserHarness(async () => {
+    if (!first) return;
+    first = false;
+    entered();
+    await waiting;
+  });
+  const settings = { sessionLimit: 2, sessionUserLimit: 2, sessionIdleMinutes: 3, sessionMaxMinutes: 8, sessionRevision: 0 };
+  const manager = new BrowserSessionManager(harness.launch, Date.now, async () => settings);
+  const open = (user: string, project: string) => manager.start(user, project, 'https://example.com');
+  const limited = (e: unknown) => e instanceof BrowserSessionError && e.statusCode === 429;
+  const loading = open('a', 'first');
+  try {
+    await started;
+    await open('a', 'second');
+    await assert.rejects(open('b', 'first'), limited);
+    settings.sessionLimit = 8;
+    await assert.rejects(open('a', 'third'), limited);
+    settings.sessionUserLimit = 8;
+    await Promise.all(Array.from({ length: 6 }, () => open('a', 'third')));
+    resume();
+    const session = await loading;
+    assert.equal(manager.activeSessionCount, 8);
+    settings.sessionLimit = settings.sessionUserLimit = 1;
+    await assert.rejects(open('b', 'first'), limited);
+    await manager.snapshot(session.id, 'a', 'first');
+    assert.equal(manager.activeSessionCount, 8);
+  } finally {
+    resume();
+    await manager.closeAll();
+  }
+});
+
+test('each preflight keeps its own idle timeout and absolute deadline', async () => {
+  const harness = fakeBrowserHarness();
+  let now = 0;
+  const settings = { sessionLimit: 4, sessionUserLimit: 4, sessionIdleMinutes: 2, sessionMaxMinutes: 3, sessionRevision: 0 };
+  const manager = new BrowserSessionManager(harness.launch, () => now, async () => settings);
+  const open = () => manager.start('user', 'project', 'https://example.com');
+  const touch = (id: string) => manager.snapshot(id, 'user', 'project');
+  try {
+    const active = await open();
+    const idle = await open();
+    settings.sessionIdleMinutes = 1;
+    const recent = await open();
+    now = 60_000;
+    await assert.rejects(touch(recent.id), /expired/);
+    await touch(active.id);
+    now = 120_000;
+    await assert.rejects(touch(idle.id), /expired/);
+    await touch(active.id);
+    now = 180_000;
+    await assert.rejects(touch(active.id), /expired/);
+  } finally {
+    await manager.closeAll();
+  }
 });
 
 test('failed startup closes its context and does not leave a live session', async () => {

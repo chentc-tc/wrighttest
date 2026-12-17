@@ -417,6 +417,8 @@ The built-in English and Russian catalogs are checked by `npm run i18n:check`. E
 
 WrightTest provides a local stdio MCP server. It calls the local or remote WrightTest API using a personal token. The backend enforces project permissions and runs browser sessions.
 
+System administrators can adjust **Platform settings → Preflight browser sessions**. Defaults are 10 sessions per backend process, 2 per user across projects, 5 minutes idle and 20 minutes maximum lifetime. Both authenticated and unauthenticated browser tools share these limits. Saving applies to new sessions immediately. Existing sessions keep their original timeouts and count toward the new limits until closed. Formal Runs use a separate quota.
+
 See the [WrightTest MCP overview](https://wrighttest.com/mcp/), [MCP Server setup and tool reference](./docs/mcp-server.md) for API token creation, Codex and Claude Desktop configuration, all 84 tools, permissions, browser safety constraints, and local tests, and the [AI-Assisted Test Generation guide](./docs/ai-test-generation.md) for planning, execution, bounded repair, and honest reporting.
 
 ## 🖥 Devices

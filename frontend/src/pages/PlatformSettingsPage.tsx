@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { Alert, Button, Card, Divider, Flex, InputNumber, Input, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import { DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import PageHeader from '../design-system/PageHeader';
 import {
   getRunCapacity, setRunCapacity, type RunCapacity,
+  getBrowserSessionSettings, setBrowserSessionSettings, type BrowserSessionSettings,
   applyLanguagePack,
   deleteLanguagePack,
   exportLanguagePack,
@@ -67,6 +69,69 @@ function RunSettings() {
         message={t(capacity.workerLimits.length ? 'capacity.limited' : 'capacity.offline')} />}
       <Typography.Text type="secondary">{t('platformSettings.concurrencyHelp')}</Typography.Text>
     </Space>
+  </Card>;
+}
+
+const sessionFields = ['sessionLimit', 'sessionUserLimit', 'sessionIdleMinutes', 'sessionMaxMinutes'] as const;
+type SessionDraft = Record<typeof sessionFields[number], number | null>;
+
+function BrowserSessionSettingsCard() {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<BrowserSessionSettings>();
+  const [draft, setDraft] = useState<SessionDraft>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<'conflict' | 'failed'>();
+
+  async function update(settings?: BrowserSessionSettings) {
+    setBusy(true);
+    try {
+      const next = settings ? await setBrowserSessionSettings(settings) : await getBrowserSessionSettings();
+      setSaved(next);
+      setDraft(next);
+      setError(undefined);
+      if (settings) message.success(t('preflight.saved'));
+    } catch (err) {
+      setError(isAxiosError(err) && err.response?.status === 409 ? 'conflict' : 'failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => { void update(); }, []);
+
+  const changed = saved && draft && sessionFields.some(field => draft[field] !== saved[field]);
+  const invalid = !draft ? undefined
+    : sessionFields.some(field => !Number.isInteger(draft[field]) || Number(draft[field]) < 1) ? 'integer'
+    : Number(draft.sessionUserLimit) > Number(draft.sessionLimit) ? 'userLimit'
+    : Number(draft.sessionIdleMinutes) > Number(draft.sessionMaxMinutes) ? 'idleLimit'
+    : undefined;
+  function save() {
+    if (!saved || !draft || invalid || busy) return;
+    const { sessionLimit, sessionUserLimit, sessionIdleMinutes, sessionMaxMinutes } = draft;
+    if (sessionLimit === null || sessionUserLimit === null || sessionIdleMinutes === null || sessionMaxMinutes === null) return;
+    void update({ sessionLimit, sessionUserLimit, sessionIdleMinutes, sessionMaxMinutes, sessionRevision: saved.sessionRevision });
+  }
+
+  return <Card title={t('preflight.title')}>
+    <Flex vertical gap={16}>
+      <Typography.Text type="secondary">{t('preflight.scope')}</Typography.Text>
+      <Flex wrap gap={16}>
+        {sessionFields.map(field => <Flex key={field} vertical gap={6} style={{ flex: '1 1 200px' }}>
+          <label htmlFor={field}>{t(`preflight.${field}`)}</label>
+          <InputNumber id={field} style={{ width: '100%' }} min={1}
+            max={field.endsWith('Minutes') ? Math.floor(0x7fffffff / 60_000) : 0x7fffffff}
+            value={draft?.[field] ?? null} disabled={busy || !draft}
+            onChange={value => setDraft(prev => prev && { ...prev, [field]: value })} />
+        </Flex>)}
+      </Flex>
+      {(error || invalid) && <Alert type="error" showIcon message={t(`preflight.${error ?? invalid}`)} />}
+      <Space wrap>
+        <Button type="primary" loading={busy} disabled={!changed || !!invalid || error === 'conflict'} onClick={save}>
+          {t('preflight.save')}
+        </Button>
+        <Button disabled={busy} onClick={() => void update()}>{t('capacity.refresh')}</Button>
+      </Space>
+      <Typography.Text type="secondary">{t('preflight.effect')}</Typography.Text>
+    </Flex>
   </Card>;
 }
 
@@ -260,6 +325,7 @@ export default function PlatformSettingsPage() {
       />
 
       <RunSettings />
+      <BrowserSessionSettingsCard />
       <Card title={t('platformSettings.language')}>
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <label htmlFor="platform-language">{t('language.interfaceLanguage')}</label>

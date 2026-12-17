@@ -14,11 +14,8 @@ import ipaddr from 'ipaddr.js';
 import { launchChromium } from '../utils/browser';
 import { resolveLocator } from '../utils/locator';
 import { isPublicAddress, PublicEgressProxy } from './public-egress-proxy';
+import { getBrowserSessionSettings } from './browser-session-settings';
 
-const SESSION_IDLE_TTL_MS = 5 * 60_000;
-const SESSION_MAX_LIFETIME_MS = 20 * 60_000;
-const MAX_SESSIONS = 10;
-const MAX_SESSIONS_PER_USER = 2;
 const MAX_SNAPSHOT_CHARS = 12_000;
 const MAX_SCREENSHOT_BYTES = 2_000_000;
 const MAX_RECORDED_ACTIONS = 500;
@@ -32,7 +29,8 @@ type BrowserSession = {
   context: BrowserContext;
   page: Page;
   tabs: Map<string, Page>;
-  createdAt: number;
+  expiresAt: number;
+  idleMs: number;
   lastUsedAt: number;
   timer: NodeJS.Timeout;
   runtime: BrowserRuntime;
@@ -63,20 +61,33 @@ export class BrowserSessionManager {
 
   constructor(
     private readonly launch = launchChromium,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly readSettings = getBrowserSessionSettings
   ) {}
 
   async start(userId: string, projectId: string, url: string, headers: SiteHeader[] = [], storageState?: AuthStorageState) {
     const normalizedUrl = validateBrowserUrl(url);
+    const limits = await this.readSettings();
     this.pruneExpired();
     const userCount = [...this.sessions.values()].filter((session) => session.userId === userId).length;
     const startingForUser = this.startingByUser.get(userId) ?? 0;
-    if (this.sessions.size + this.startingSessions >= MAX_SESSIONS || userCount + startingForUser >= MAX_SESSIONS_PER_USER) {
+    if (this.sessions.size + this.startingSessions >= limits.sessionLimit ||
+        userCount + startingForUser >= limits.sessionUserLimit) {
       throw new BrowserSessionError('Browser session limit reached; close an existing session first', 429);
     }
 
     this.startingSessions += 1;
     this.startingByUser.set(userId, startingForUser + 1);
+    // 导航前把启动名额转给已创建的会话，避免加载期间重复计数。
+    let reserved = true;
+    const releaseReservation = () => {
+      if (!reserved) return;
+      reserved = false;
+      this.startingSessions--;
+      const remaining = (this.startingByUser.get(userId) ?? 1) - 1;
+      if (remaining) this.startingByUser.set(userId, remaining);
+      else this.startingByUser.delete(userId);
+    };
     let context: BrowserContext | undefined;
     try {
     const proxyUrl = await this.ensureProxy();
@@ -114,7 +125,8 @@ export class BrowserSessionManager {
     const page = await newProjectPage(context, headers);
     const now = this.now();
     const session: BrowserSession = {
-      id: randomUUID(), userId, projectId, context, page, tabs: new Map(), createdAt: now,
+      id: randomUUID(), userId, projectId, context, page, tabs: new Map(),
+      expiresAt: now + limits.sessionMaxMinutes * 60_000, idleMs: limits.sessionIdleMinutes * 60_000,
       lastUsedAt: now, timer: undefined as unknown as NodeJS.Timeout,
       runtime: browserRuntime(context), variables: new VariableContext(), uploads: new Map(),
       actions: [], blockedRequests, queue: Promise.resolve(), closed: false
@@ -138,6 +150,7 @@ export class BrowserSessionManager {
     track(page);
     context.on('page', track);
     this.sessions.set(session.id, session);
+    releaseReservation();
     this.refreshTimer(session);
 
     try {
@@ -157,10 +170,7 @@ export class BrowserSessionManager {
       if (context) await context.close().catch(() => undefined);
       throw toSessionError(error);
     } finally {
-      this.startingSessions = Math.max(0, this.startingSessions - 1);
-      const pendingForUser = (this.startingByUser.get(userId) ?? 1) - 1;
-      if (pendingForUser > 0) this.startingByUser.set(userId, pendingForUser);
-      else this.startingByUser.delete(userId);
+      releaseReservation();
       if (this.startingSessions === 0 && this.sessions.size === 0) await this.closeIdleResources();
     }
   }
@@ -457,7 +467,7 @@ export class BrowserSessionManager {
     const session = this.sessions.get(id);
     if (!session || session.closed) throw new BrowserSessionError('Browser session not found or expired', 404);
     if (session.userId !== userId || session.projectId !== projectId) throw new BrowserSessionError('Browser session belongs to another user or project', 403);
-    session.lastUsedAt = Date.now();
+    session.lastUsedAt = this.now();
     this.refreshTimer(session);
     return session;
   }
@@ -502,8 +512,7 @@ export class BrowserSessionManager {
 
   private refreshTimer(session: BrowserSession) {
     clearTimeout(session.timer);
-    const hardExpiry = session.createdAt + SESSION_MAX_LIFETIME_MS;
-    const expiry = Math.min(session.lastUsedAt + SESSION_IDLE_TTL_MS, hardExpiry);
+    const expiry = Math.min(session.lastUsedAt + session.idleMs, session.expiresAt);
     session.timer = setTimeout(() => { void this.closeSession(session); }, Math.max(0, expiry - this.now()));
     session.timer.unref?.();
   }
@@ -511,7 +520,7 @@ export class BrowserSessionManager {
   private pruneExpired() {
     const now = this.now();
     for (const session of this.sessions.values()) {
-      if (now - session.lastUsedAt >= SESSION_IDLE_TTL_MS || now - session.createdAt >= SESSION_MAX_LIFETIME_MS) {
+      if (now - session.lastUsedAt >= session.idleMs || now >= session.expiresAt) {
         void this.closeSession(session);
       }
     }

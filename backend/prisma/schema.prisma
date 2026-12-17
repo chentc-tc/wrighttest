@@ -55,6 +55,11 @@ model ApiToken {
 model InstanceSettings {
   runLimit     Int      @default(3)
   runRevision  Int      @default(0)
+  sessionLimit         Int @default(10)
+  sessionUserLimit     Int @default(2)
+  sessionIdleMinutes   Int @default(5)
+  sessionMaxMinutes    Int @default(20)
+  sessionRevision      Int @default(0)
   id           Int      @id @default(1)
   activeLocale String   @default("en")
   updatedAt    DateTime @updatedAt
