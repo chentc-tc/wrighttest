@@ -12,7 +12,7 @@
 
 > 运行刚才确认的 Check，使用 [环境] 和数据行 [索引]。等到终态，给出运行 ID、通过和失败步骤数、预期值、实际值及截图或 Trace 链接。如果等待超时，用原 ID 继续查询，不重复提交。
 
-> 分析套件运行 [suiteRunId]，列出失败项、未执行项、实际并发峰值、页面复用和资源清理结果。先预览失败重跑计划，说明哪些已通过的前置用例也会执行，不提交重跑。
+> 分析套件运行 [suiteRunId]，列出失败项、未执行项、实际并发峰值和页面复用情况。先预览失败重跑计划，说明哪些已通过的前置用例也会执行，不提交重跑。
 
 文中 JSON 均为**单个工具的 arguments**。在 MCP 调试器中选择相应工具后粘贴。示例 ID、网址、选择器和时间戳用于演示，执行前换成当前项目的真实值。以下示例不需要额外启动 Docker 环境。
 
@@ -52,7 +52,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 |---|---|
 | Viewer | 读取项目、Check、运行结果，做已保存配置的静态检查 |
 | Editor、Owner | 创建与编辑、浏览器预跑、验证草稿、刷新登录态、执行及取消套件 |
-| Owner | 另可重命名项目、管理敏感变量、查询资源阻塞 |
+| Owner | 另可重命名项目、管理敏感变量 |
 | 系统管理员 | 创建项目。项目内操作仍需对应角色 |
 
 ### 3. 认清 ID
@@ -88,7 +88,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 {"projectId":"p1","environmentId":"env1"}
 ```
 
-**第三步，静态检查。** 使用和正式执行一致的环境与数据行。出现 `ready: false` 时先处理 `errors`。检查 `warnings` 是否提示资源串行或环境未指定。静态检查不访问业务页面，不会预占资源。
+**第三步，静态检查。** 使用和正式执行一致的环境与数据行。出现 `ready: false` 时先处理 `errors`。检查 `warnings` 是否提示环境未指定。静态检查不访问业务页面，不会预占资源。
 
 ### check_execution_readiness
 
@@ -121,7 +121,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 | `browser_validate_steps` | 在当前页面检查定位器、配置并执行断言，不回放点击和输入 | 查看每项 `checked`。检查后续页面时必须先到达该页面 |
 | `browser_replay_steps` | 在当前会话实际执行，最多 100 步 | 核对每一步结果。普通失败停止，软断言可继续 |
 | `validate_check` | 独立浏览器验证草稿，可能实际点击或提交 | 即使 `valid: true`，仍要检查 `skippedSteps` 和逐步状态 |
-| `check_execution_readiness`、`validate_suite` | 仅读取已保存配置 | 检查变量、数据、认证、资源及套件映射等前置条件 |
+| `check_execution_readiness`、`validate_suite` | 仅读取已保存配置 | 检查变量、数据、认证及套件映射等前置条件 |
 | `run_check`、`run_suite` | Worker 正式执行 | 以最终状态、步骤结果和证据验收 |
 
 ### 示例：查询案件并验证详情
@@ -252,18 +252,16 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 
 ### 并行与复用
 
-互相独立的 Check 使用 `INDEPENDENT` 模式。以下示例仅适用于已配置资源保护的独立套件，不能直接套用到上面的顺序套件。
+互相独立的 Check 使用 `INDEPENDENT` 模式。以下示例仅适用于独立套件，不能直接套用到上面的顺序套件。
 
 ### update_suite_optimization
 
 ```json
-{"suiteId":"s2","optimization":{"maxConcurrency":2,"reuse":"BROWSER","resourceGroups":{"c3":"record-a","c4":"record-b"}}}
+{"suiteId":"s2","optimization":{"maxConcurrency":2,"reuse":"BROWSER"}}
 ```
 
-- 并发上限为 1–16。复用可选 `OFF`、`BROWSER` 和 `PAGE`。只传 `maxConcurrency` 会保留其他设置，传 `resourceGroups` 会替换整个映射，传 `optimization: null` 重置优化。
-- Check 的 `resourceGuard` 需要资源变量名、身份定位器、清洁状态定位器与写入路径。示例路径 `/records/{{RECORD_ID}}`。资源 ID 必须来自非敏感、字面量测试数据，并与分组值一致。资源保护路径限制为单目标页面。
-- 同一资源会串行。已审计的案件服务可按[案件隔离与全局上限](parallel-execution-local.md)设置 resourceGuard.caseIsolation；普通共享认证仍独占项目。未证明隔离、共享认证或 Worker 容量不足都可能降低并发。用 `get_suite_execution_summary` 查看 `concurrency.peak`、`overlapMs`、`reuse`、`isolation` 和 `missingMetrics`。没有测量数据时，不能认定隔离已通过。
-- 遇到资源阻塞，由 Owner 用 `list_resource_blocks` 查询。先核实旧任务已停止、业务资源已恢复，再由负责人处理。该工具不会自动解锁。
+- 并发上限为 1–16。复用可选 `OFF`、`BROWSER` 和 `PAGE`。只传 `maxConcurrency` 会保留其他设置，传 `optimization: null` 重置优化。
+- 同一案件的写入应由调用方串行安排。用 `get_suite_execution_summary` 查看并发峰值、重叠时间和复用情况。
 
 ## 批量维护
 
@@ -301,7 +299,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 ## 失败分析和重跑
 
 1. 调用 `analyze_run_failure` 查看失败步骤、预期值、实际值、是否继续、错误及截图链接。用已登录平台的浏览器打开证据。如果没有失败步骤，先看运行级错误。
-2. 区分业务问题、登录态失效、测试数据、定位器和资源阻塞。定位器问题先在真实页面重新检查。不要删除断言或改低标准来获得通过。
+2. 区分业务问题、登录态失效、测试数据、定位器和排队等待。定位器问题先在真实页面重新检查。不要删除断言或改低标准来获得通过。
 3. 修复后运行目标 Check，调用 `compare_runs` 比较修复前后的 `beforeRunId` 和 `afterRunId`。耗时差为后一次减前一次。对比按已执行步骤的索引和动作对齐，步骤重排后需人工确认。
 4. 对失败套件先预览下面的计划。核对 `failedCheckIds`、`dependencyCheckIds` 和 `orderedCheckIds`。重跑采用当前 Check 定义与原套件的配置快照，可能再次写入业务数据。只有确认允许重做前置操作后才传 `includeDependencies: true`。隐含的业务依赖需另行核实。
 
@@ -316,7 +314,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 | 现象 | 优先检查 |
 |---|---|
 | 工具少于 84 个 | 确认客户端指向最新构建的入口并重启 stdio 进程。若工具可见但路由 404，再核对后端版本和网关路径 |
-| 401 / 403 | 检查令牌所属实例、有效期、项目成员身份和角色。资源阻塞查询仅限 Owner |
+| 401 / 403 | 检查令牌所属实例、有效期、项目成员身份和角色 |
 | 404 找不到会话 | 确认项目、账号、会话 ID 及有效期。过期后重新预跑 |
 | 409 | 阅读具体错误。常见原因有时间戳过期、重名、引用未解除、缺少授权、前置依赖或认证状态不可用 |
 | `valid: true` 但正式运行失败 | 检查跳过步骤、首步导航、实际环境、变量来源与登录态。草稿验证不能替代正式运行 |
@@ -340,7 +338,6 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 | `list_environments` | 列出环境及变量名，不返回环境变量值 | `projectId` | — |
 | `get_auth_status` | 查询项目认证配置及可用状态 | `projectId` | `environmentId` |
 | `refresh_auth` | 发起环境登录刷新并取得运行 ID | `projectId`、`environmentId` | — |
-| `list_resource_blocks` | 列出未恢复的资源阻塞，仅 Owner | `projectId` | — |
 
 ### 变量、数据库与模块（8）
 
@@ -361,12 +358,12 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 |---|---|---|---|
 | `list_checks` | 列出项目 Check 和步骤数量 | `projectId` | — |
 | `search_checks` | 按名称、模块和关键词搜索 | `projectId` | `name`、`moduleId`、`keyword`、`offset`、`limit` |
-| `get_check` | 查看步骤、资源保护及更新时间 | `checkId` | — |
+| `get_check` | 查看步骤及更新时间 | `checkId` | — |
 | `get_test_data` | 查询数据行、启用状态和脱敏变量 | `checkId` | — |
 | `validate_check` | 实际验证草稿，可能产生业务影响 | `projectId`、`url`、`steps` | `device`、`environmentId`、`useProjectAuthentication` |
 | `check_execution_readiness` | 检查已保存 Check 的前置条件 | `checkId` | `environmentId`、`dataCaseIndex` |
-| `create_check` | 创建单条 Check | `projectId`、`name`、`url` | `resourceGuard`、`moduleId`、`steps`、`testData`、`device`、`environmentId`、`useProjectAuthentication` |
-| `update_check` | 局部更新配置，传 steps 时整体替换 | `checkId` | `resourceGuard`、`moduleId`、`name`、`url`、`steps`、`testData`、`device`、`environmentId`、`useProjectAuthentication` |
+| `create_check` | 创建单条 Check | `projectId`、`name`、`url` | `moduleId`、`steps`、`testData`、`device`、`environmentId`、`useProjectAuthentication` |
+| `update_check` | 局部更新配置，传 steps 时整体替换 | `checkId` | `moduleId`、`name`、`url`、`steps`、`testData`、`device`、`environmentId`、`useProjectAuthentication` |
 | `clone_check` | 在同一项目复制配置，不复制运行记录和套件归属 | `checkId` | `name`、`moduleId` |
 | `patch_check_steps` | 按索引增删、替换或移动步骤 | `checkId`、`expectedUpdatedAt`、`operations` | `dryRun` |
 | `batch_create_checks` | 批量创建，每项提供预跑证据说明 | `projectId`、`checks` | `dryRun` |
@@ -381,10 +378,10 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 | `get_suite` | 读取单个套件的完整执行配置 | `suiteId` | — |
 | `create_suite` | 创建套件，至少一个 Check | `name`、`projectId`、`checkIds` | `executionMode`、`optimization`、`orderedCheckIds`、`dataCaseIndexes`、`mappings` |
 | `update_suite` | 修改名称、模式、顺序和映射，指定字段才更新 | `suiteId` | `name`、`executionMode`、`optimization`、`orderedCheckIds`、`dataCaseIndexes`、`mappings` |
-| `update_suite_optimization` | 更新并发、复用和资源分组 | `suiteId`、`optimization` | — |
+| `update_suite_optimization` | 更新并发和复用 | `suiteId`、`optimization` | — |
 | `add_check_to_suite` | 将已有 Check 加入套件 | `projectId`、`suiteId`、`checkId` | — |
 | `remove_check_from_suite` | 移除成员及相关配置，保留 Check，不能移除最后一项 | `suiteId`、`checkId` | — |
-| `validate_suite` | 静态检查套件成员、映射、数据与资源 | `suiteId` | `environmentId`、`dataCaseIndexes` |
+| `validate_suite` | 静态检查套件成员、映射、数据与认证 | `suiteId` | `environmentId`、`dataCaseIndexes` |
 | `delete_suite` | 删除无调度和活动运行的套件，保留 Check | `suiteId`、`confirmed` | — |
 
 ### 执行、等待与诊断（16）
@@ -406,7 +403,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 | `analyze_run_failure` | 汇总失败步骤和证据 | `runId` | — |
 | `compare_runs` | 比较两次运行结果及耗时 | `beforeRunId`、`afterRunId` | — |
 | `rerun_failed_checks` | 预览或执行失败项重跑 | `suiteRunId` | `dryRun`、`includeDependencies` |
-| `get_suite_execution_summary` | 汇总并行、复用、断言和资源指标 | `suiteRunId` | — |
+| `get_suite_execution_summary` | 汇总并行、复用和断言 | `suiteRunId` | — |
 
 ### 浏览器会话与页面操作（16）
 

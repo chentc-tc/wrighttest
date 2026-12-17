@@ -54,7 +54,7 @@ export function safeMetrics(metrics?: Metrics | null) {
 }
 
 type Metrics = {
-  actualReuse?: string; requestedReuse?: string; resourceId?: string; cleanup?: string; admissionBlocked?: boolean;
+  actualReuse?: string; requestedReuse?: string;
   serialReason?: string; executionStartedAt?: string; executionFinishedAt?: string; queuedMs?: number | null; queueClockSkewMs?: number; pagesCreated?: number;
 };
 export type SuiteReport = {
@@ -74,20 +74,6 @@ export function suiteSummary(run: SuiteReport) {
     sum.continued += row.assertions.continued;
     return sum;
   }, { total: 0, failed: 0, continued: 0, unreported: 0 });
-  const resources = new Map<string, { id: string; start: number; end: number }[]>();
-  const overlaps = [];
-  for (const { id, executionMetrics: metric } of rows) {
-    if (!metric?.resourceId || metric.admissionBlocked) continue;
-    const start = Date.parse(metric.executionStartedAt ?? ''), end = Date.parse(metric.executionFinishedAt ?? '');
-    if (!(start < end)) continue;
-    const prior = resources.get(metric.resourceId) ?? [];
-    for (const other of prior) {
-      const overlapMs = Math.min(end, other.end) - Math.max(start, other.start);
-      if (overlapMs > 0) overlaps.push({ resourceId: metric.resourceId, runIds: [other.id, id], overlapMs });
-    }
-    prior.push({ id, start, end });
-    resources.set(metric.resourceId, prior);
-  }
   return {
     suiteRunId: run.id, status: run.status, executionMode: run.executionMode, concurrency: run.concurrency,
     configuredConcurrency: run.configSnapshot?.optimization?.maxConcurrency ?? 1,
@@ -95,8 +81,6 @@ export function suiteSummary(run: SuiteReport) {
       passed: rows.filter(r => r.status === 'PASSED').length, failed: rows.filter(r => r.status === 'FAILED').length },
     assertions, reuse: { page: metrics.filter(m => m.actualReuse === 'PAGE').length,
       browser: metrics.filter(m => m.actualReuse === 'BROWSER').length, off: metrics.filter(m => m.actualReuse === 'OFF').length },
-    isolation: { timedResources: resources.size, overlaps, blocked: metrics.filter(m => m.admissionBlocked).length,
-      verifiedCleanup: metrics.filter(m => m.cleanup === 'verified').length, unknownCleanup: metrics.filter(m => m.cleanup === 'unknown').length },
     missingMetrics: rows.length - metrics.length,
     runs: rows.map(r => ({ runId: r.id, checkId: r.testId, status: r.status, failedSteps: r.failedSteps, metrics: safeMetrics(r.executionMetrics) }))
   };

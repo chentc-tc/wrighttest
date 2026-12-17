@@ -34,7 +34,6 @@ export type TestPayload = {
   device?: string | null;
   environmentId?: string | null;
   useProjectAuthentication?: boolean;
-  resourceGuard?: Test['resourceGuard'];
 };
 
 export type LanguagePackSummary = {

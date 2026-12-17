@@ -1392,12 +1392,9 @@
   ,"http.requestHeaders": "Request header names"
   ,"http.responseHeaders": "Response header names"
   ,"execution.details": "Execution details"
-  ,"execution.resourceGroup": "Expected resource identifier"
-  ,"execution.actualResource": "Resource identifier"
   ,"execution.actualReuse": "Actual reuse"
   ,"execution.queue": "Queue wait"
   ,"execution.navigation": "Navigation and readiness"
-  ,"execution.cleanup": "Cleanup"
   ,"execution.reason": "Execution decision"
   ,"execution.peak": "Peak concurrent runs"
   ,"execution.overlap": "Execution overlap"
@@ -1406,16 +1403,10 @@
   ,"execution.reuse": "Browser reuse"
   ,"execution.off": "Off"
   ,"execution.browser": "Browser process"
-  ,"execution.page": "Same resource page"
-  ,"execution.resourceGuard": "Guard a write resource"
-  ,"execution.variable": "Literal Test Data variable"
-  ,"execution.identitySelector": "Resource identity locator"
-  ,"execution.cleanSelector": "Clean state locator"
-  ,"execution.writePath": "Resource write path"
-  ,"execution.reusableNavigation": "Allow skipping the repeated initial read-only navigation"
-  ,"execution.readinessPath": "Read-only readiness path"
-  ,"execution.accountVariable": "Expected account variable",
-  "capacity.title": "Global Run limit (1–16)",
+  ,"execution.page": "Reuse page"
+  ,"execution.pageHelp": "Keep the previous page within this suite and skip the initial navigation when the URL matches. Restore test data after each check."
+  ,"execution.pageSequential": "Select Sequential to reuse a page. Independent runs can only reuse the browser process."
+  ,"capacity.title": "Global Run limit (1–16)",
   "capacity.save": "Apply limit",
   "capacity.refresh": "Refresh",
   "capacity.saved": "Run limit saved",
@@ -1423,6 +1414,5 @@
   "capacity.status": "Open permits {{active}} / {{runLimit}} · Worker limits (12 s heartbeat) {{limits}} · Effective ceiling {{effectiveLimit}}",
   "capacity.offline": "No reporting workers. Runs will queue.",
   "capacity.limited": "Reported worker capacity is below the global limit.",
-  "capacity.help": "All projects share this limit. Lowering it drains existing runs. Worker capacity, suite limits, project and case locks can reduce throughput. MCP preview sessions have a separate quota.",
-  "execution.caseIsolation": "Isolate cases using the deployment policy. The server must verify the account, case and clean state."
+  "capacity.help": "All projects share this limit. Lowering it drains existing runs. Worker capacity and suite limits can reduce throughput. MCP preview sessions have a separate quota."
 }

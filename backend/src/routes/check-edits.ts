@@ -60,7 +60,7 @@ async function checkedData(tx: Tx, projectId: string, input: CreateTestDto) {
   if (ids.length && await tx.databaseConnection.count({ where: { projectId, id: { in: ids } } }) !== ids.length) {
     throw invalid('Invalid project database connection');
   }
-  return { ...input, device: input.device?.trim() || null, environmentId, resourceGuard: input.resourceGuard ?? Prisma.DbNull,
+  return { ...input, device: input.device?.trim() || null, environmentId,
     testData: input.testData as Prisma.InputJsonValue };
 }
 

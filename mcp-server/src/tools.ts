@@ -62,16 +62,9 @@ const TestDataSchema = z.array(z.object({
   ]))
 })).max(100);
 
-const ResourceGuard = z.object({
-  variable: z.string(), caseIsolation: z.boolean().optional(), identitySelector: z.string(), cleanSelector: z.string(), writePath: z.string().optional(),
-  readinessPath: z.string().optional(), accountVariable: z.string().optional(),
-  reuseInitialNavigation: z.boolean().optional()
-}).strict().nullable().optional();
-
 const SuiteOptimization = z.object({
   maxConcurrency: z.number().int().min(1).max(16).optional(),
   reuse: z.enum(['OFF', 'BROWSER', 'PAGE']).optional(),
-  resourceGroups: z.record(z.string(), z.string()).optional()
 }).strict();
 
 const SuiteFields = {
@@ -88,7 +81,6 @@ const SuiteFields = {
 };
 
 const CheckFields = {
-  resourceGuard: ResourceGuard,
   moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200),
   url: z.string().min(1),
@@ -100,7 +92,6 @@ const CheckFields = {
 };
 
 const UpdateCheckFields = {
-  resourceGuard: ResourceGuard,
   moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200).optional(),
   url: z.string().min(1).optional(),
@@ -180,7 +171,6 @@ function checkView(check: Record<string, unknown>) {
     device: check.device,
     environmentId: check.environmentId,
     useProjectAuthentication: check.useProjectAuthentication,
-    resourceGuard: check.resourceGuard,
     steps: Array.isArray(check.steps) ? check.steps.map(step => browserAssertions.has(step?.action)
       ? { ...step, failureMode: step.failureMode === 'continue' ? 'continue' : 'stop' } : step) : check.steps,
     createdAt: check.createdAt,
@@ -413,23 +403,17 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     catch (error) { return fail(error); }
   });
   server.registerTool('check_execution_readiness', {
-    annotations: readOnly, description: 'Check a saved Check for missing variables, setup, data, authentication and resource issues without execution.',
+    annotations: readOnly, description: 'Check a saved Check for missing variables, setup, data, and authentication issues without execution.',
     inputSchema: { checkId: Id, environmentId: Id.optional(), dataCaseIndex: stepIndex.optional() }
   }, async ({ checkId, ...options }) => {
     try { return result(await api.request('/tests/' + encodeURIComponent(checkId) + '/readiness', { method: 'POST', body: jsonBody(options) })); }
     catch (error) { return fail(error); }
   });
   server.registerTool('validate_suite', {
-    annotations: readOnly, description: 'Validate saved membership, execution order, handoffs, data, variables and resource groups without queuing.',
+    annotations: readOnly, description: 'Validate saved membership, execution order, handoffs, data and variables without queuing.',
     inputSchema: { suiteId: Id, environmentId: Id.optional(), dataCaseIndexes: SuiteFields.dataCaseIndexes }
   }, async ({ suiteId, ...options }) => {
     try { return result(await api.request('/suites/' + encodeURIComponent(suiteId) + '/validate', { method: 'POST', body: jsonBody(options) })); }
-    catch (error) { return fail(error); }
-  });
-  server.registerTool('list_resource_blocks', {
-    annotations: readOnly, description: 'List blocked or stale execution permits. Project Owner only.', inputSchema: { projectId: Id }
-  }, async ({ projectId }) => {
-    try { return result(await api.request('/projects/' + encodeURIComponent(projectId) + '/resource-blocks')); }
     catch (error) { return fail(error); }
   });
   server.registerTool('get_run_batch', {
@@ -502,7 +486,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('clone_check', {
-    description: 'Copy a Check within its project, including test data, authentication setting, environment, device, resource guard and steps. Optional name and module override.',
+    description: 'Copy a Check within its project, including test data, authentication setting, environment, device and steps. Optional name and module override.',
     inputSchema: { checkId: Id, name: UpdateCheckFields.name, moduleId: UpdateCheckFields.moduleId }
   }, async ({ checkId, ...payload }) => {
     try { return result(await api.request('/tests/' + encodeURIComponent(checkId) + '/clone', { method: 'POST', body: jsonBody(payload) })); }
@@ -544,7 +528,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('get_suite_execution_summary', {
-    annotations: readOnly, description: 'Summarize actual concurrency, reuse, assertion counts, cleanup and measured same-resource overlaps.',
+    annotations: readOnly, description: 'Summarize actual concurrency, reuse and assertion counts.',
     inputSchema: { suiteRunId: Id }
   }, async ({ suiteRunId }) => {
     try { return result(suiteSummary(await api.request<SuiteReport>('/suite-runs/' + encodeURIComponent(suiteRunId)))); }
@@ -605,7 +589,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('remove_check_from_suite', {
-    annotations: destructive, description: 'Remove one member and its mappings, data selection and resource group. Keeps the Check. Cannot remove the last member.',
+    annotations: destructive, description: 'Remove one member and its mappings, and data selection. Keeps the Check. Cannot remove the last member.',
     inputSchema: { suiteId: Id, checkId: Id }
   }, async ({ suiteId, checkId }) => {
     try { return result(await api.request(`/suites/${encodeURIComponent(suiteId)}/checks/${encodeURIComponent(checkId)}`, { method: 'DELETE' })); }
@@ -869,7 +853,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('update_suite_optimization', {
-    description: `Patch concurrency, resource groups and browser reuse. Omitted fields are preserved. resourceGroups replaces the entire map. Pass optimization: null to reset all settings. Requires ${WRITE_ROLES}.`,
+    description: `Patch concurrency and browser reuse. Omitted fields are preserved. Pass optimization: null to reset all settings. Requires ${WRITE_ROLES}.`,
     inputSchema: { suiteId: z.string().min(1), optimization: SuiteOptimization.nullable() }
   }, async ({ suiteId, optimization }) => {
     try {

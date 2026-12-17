@@ -62,7 +62,6 @@ export default function SuiteRunResultPage() {
         <div><span>{t('suiteRun.duration')}</span><strong>{item.testRun?.durationMs == null ? '—' : `${(item.testRun.durationMs / 1000).toFixed(2)}s`}</strong></div>
         <div><span>{t('execution.queue')}</span><strong>{queueWait(t, item.testRun?.executionMetrics?.queuedMs)}</strong></div>
         {item.testRun?.executionMetrics && <>
-          <div><span>{t('execution.actualResource', 'Resource identifier')}</span><strong>{item.testRun.executionMetrics.resourceId ?? '—'}</strong></div>
           <div><span>{t('execution.actualReuse', 'Actual reuse')}</span><strong>{item.testRun.executionMetrics.actualReuse}</strong></div>
         </>}
       </div>
@@ -130,11 +129,6 @@ export default function SuiteRunResultPage() {
             { title: t('suiteRun.status'), dataIndex: 'status', width: 130, render: (value: string) => <StatusBadge status={value} label={t(`suiteRun.status.${value}`, value)} /> },
             { title: t('runResult.count.executed'), render: (_: unknown, child: SuiteRun['testRuns'][number]) => child.executedSteps === undefined ? t('runResult.notRecorded') : `${child.executedSteps}/${child.totalSteps} · ${t('runResult.count.failed')} ${child.failedSteps}` },
             { title: t('suiteRun.dataCase'), dataIndex: 'dataCaseName', width: 180, render: (value: string | null) => value ?? '—' },
-            { title: t('execution.actualResource', 'Resource identifier'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => {
-              const expected = run.configSnapshot?.optimization?.resourceGroups[row.testId];
-              const actual = row.executionMetrics?.resourceId;
-              return actual && expected === actual ? actual : [expected, actual].filter(Boolean).join(' → ') || '—';
-            } },
             { title: t('execution.actualReuse', 'Actual reuse'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => {
               const metrics = row.executionMetrics;
               return <Space direction="vertical" size={0}>

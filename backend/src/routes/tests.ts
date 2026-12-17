@@ -153,7 +153,6 @@ export async function testRoutes(fastify: FastifyInstance) {
       data: {
         ...result.data,
         ...await assignment(req.params.projectId, result.data),
-        resourceGuard: result.data.resourceGuard === null ? Prisma.DbNull : result.data.resourceGuard,
         testData: result.data.testData as Prisma.InputJsonValue,
         device: normalizeDevice(result.data.device),
         environmentId: normalizeEnvironmentId(result.data.environmentId),
@@ -187,7 +186,6 @@ export async function testRoutes(fastify: FastifyInstance) {
         data: {
           ...result.data,
           ...await assignment(existingTest.projectId, result.data),
-          resourceGuard: result.data.resourceGuard === null ? Prisma.DbNull : result.data.resourceGuard,
           ...(result.data.testData ? { testData: result.data.testData as Prisma.InputJsonValue } : {}),
           device: normalizeDevice(result.data.device),
           environmentId: normalizeEnvironmentId(result.data.environmentId)

@@ -87,7 +87,7 @@ test('suite membership, history and guarded deletion respect roles and reference
     const base = { projectId, url: 'https://fixture.test' };
     const a = await prisma.test.create({ data: { ...base, name: 'A', testData: dataCases(), steps: [{ action: 'captureValue', saveAs: 'ITEM' }] } });
     const b = await prisma.test.create({ data: { ...base, name: 'B' } });
-    const optimization = { maxConcurrency: 1, reuse: 'PAGE', resourceGroups: { [a.id]: 'first', [b.id]: 'second' } };
+    const optimization = { maxConcurrency: 1, reuse: 'PAGE' };
     const suite = await prisma.suite.create({ data: {
       projectId, name: 'Ordered', testIds: [a.id, b.id], executionMode: 'SEQUENTIAL',
       executionConfig: { orderedTestIds: [a.id, b.id], dataCaseIndexes: { [a.id]: 0 }, optimization,
@@ -111,7 +111,7 @@ test('suite membership, history and guarded deletion respect roles and reference
     assert.equal(removed.statusCode, 200, removed.body);
     assert.deepEqual((await app.inject(suitePath)).json().executionConfig, {
       orderedTestIds: [b.id], mappings: [], dataCaseIndexes: {},
-      optimization: { maxConcurrency: 3, reuse: 'PAGE', resourceGroups: { [b.id]: 'second' } }
+      optimization: { maxConcurrency: 3, reuse: 'PAGE' }
     });
     assert.equal((await remove(suitePath + '/checks/' + b.id)).statusCode, 409);
     const env = await prisma.environment.create({ data: { projectId, name: 'isolated' } });

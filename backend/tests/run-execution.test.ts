@@ -3,64 +3,30 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { chromium, type BrowserServer } from 'playwright';
 import { acquireBrowser, closeExecutionBrowsers } from '../src/services/execution-browser';
-import { planExecution, resolveManagedTarget, summarizeOverlap } from '../src/services/run-execution';
-import { VariableContext } from '../src/utils/variable-context';
+import { planExecution, summarizeOverlap } from '../src/services/run-execution';
 import { mergeSuiteOptimization, suiteOptimizationPatchSchema } from '../src/schemas/execution.schema';
 
 test('suite optimization patches preserve omitted fields and allow explicit resets', () => {
-  const current = { maxConcurrency: 2, reuse: 'PAGE' as const, resourceGroups: { a: 'shared', b: 'shared' } };
+  const current = { maxConcurrency: 2, reuse: 'PAGE' as const };
   const patch = suiteOptimizationPatchSchema.parse({ maxConcurrency: 4 });
   assert.deepEqual(mergeSuiteOptimization(current, patch), { ...current, maxConcurrency: 4 });
-  assert.deepEqual(mergeSuiteOptimization(undefined, patch), { maxConcurrency: 4, reuse: 'OFF', resourceGroups: {} });
+  assert.deepEqual(mergeSuiteOptimization(undefined, patch), { maxConcurrency: 4, reuse: 'OFF' });
   assert.deepEqual(mergeSuiteOptimization(current, { reuse: 'OFF' }), { ...current, reuse: 'OFF' });
-  assert.deepEqual(mergeSuiteOptimization(current, { resourceGroups: {} }), { ...current, resourceGroups: {} });
   assert.deepEqual(mergeSuiteOptimization(current, undefined), current);
   assert.equal(mergeSuiteOptimization(current, null), undefined);
   assert.throws(() => suiteOptimizationPatchSchema.parse({ maxConcurrency: 17 }));
 });
 
-const url = 'https://fixture.example.test/records/{{RECORD_ID}}';
-const check = {
-  url, steps: [{ action: 'goto', value: url }], device: null, useProjectAuthentication: false,
-  resourceGuard: {
-    variable: 'RECORD_ID', identitySelector: '#record', cleanSelector: '#clean',
-    writePath: '/records/{{RECORD_ID}}', readinessPath: '/ready/{{RECORD_ID}}'
-  }
-};
-const variables = new VariableContext({ testDataVariables: { RECORD_ID: 'sample-a' } });
-const target = resolveManagedTarget(check, variables, 'sample-a')!;
-
-test('resource mapping matches actual Test Data and constrains auxiliary targets', () => {
-  assert.equal(target.id, 'sample-a');
-  assert.equal(target.writePrefix, '/records/sample-a');
-  assert.equal(target.readinessUrl, 'https://fixture.example.test/ready/sample-a');
-  assert.throws(() => resolveManagedTarget(check, variables, 'sample-b'), /does not match/);
-  assert.throws(() => resolveManagedTarget(check, new VariableContext({
-    projectVariables: { RECORD_ID: 'sample-a' }
-  })), /literal Test Data/);
-  assert.throws(() => resolveManagedTarget({
-    ...check, steps: [...check.steps, { action: 'httpRequest', value: '' }]
-  }, variables), /single target page/);
-  assert.throws(() => resolveManagedTarget({
-    ...check, resourceGuard: { ...check.resourceGuard, readinessPath: '//unrelated.example.test/{{RECORD_ID}}' }
-  }, variables), /readinessPath/);
-});
-
-test('suite admission keeps predecessor order and serializes shared identities', () => {
-  const configSnapshot = {
-    orderedTestIds: ['a', 'b', 'c'],
-    optimization: { maxConcurrency: 3, reuse: 'PAGE', resourceGroups: { a: 'sample-a', b: 'sample-b', c: 'sample-a' } }
-  };
-  const opts = { target, suiteOrder: 2, sharedAuthentication: false };
+test('independent suites honor concurrency without resource mappings', () => {
+  const configSnapshot = { orderedTestIds: ['a', 'b', 'c'], optimization: { maxConcurrency: 3, reuse: 'BROWSER' } };
   const suite = { executionMode: 'INDEPENDENT', configSnapshot };
-  assert.deepEqual(planExecution({ ...opts, suite }).predecessors, [0]);
-  assert.equal(planExecution({ ...opts, suite }).cap, 3);
-  assert.equal(planExecution({ ...opts, suite, sharedAuthentication: true }).exclusive, true);
-  assert.equal(planExecution({ ...opts, suite: { ...suite, executionMode: 'SEQUENTIAL' } }).cap, 1);
-  const incomplete = {
-    ...suite, configSnapshot: { ...configSnapshot, optimization: { ...configSnapshot.optimization, resourceGroups: { a: 'sample-a' } } }
-  };
-  assert.deepEqual(planExecution({ ...opts, suite: incomplete }).predecessors, [0, 1]);
+  const plan = planExecution({ suite, suiteOrder: 2 });
+  assert.equal(plan.cap, 3);
+  assert.deepEqual(plan.predecessors, []);
+  assert.equal(plan.reuse, 'BROWSER');
+  const sequential = planExecution({ suite: { ...suite, executionMode: 'SEQUENTIAL' }, suiteOrder: 2 });
+  assert.equal(sequential.cap, 1);
+  assert.deepEqual(sequential.predecessors, [0, 1]);
 });
 
 test('actual overlap measures intersecting intervals without counting touching runs', () => {

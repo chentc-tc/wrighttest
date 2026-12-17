@@ -27,12 +27,12 @@ const base: SuiteExecutionConfig = {
 
 test('failed reruns preserve transitive inputs and drop unrelated selections without changing the source', () => {
   const original: SuiteExecutionConfig = { ...base, orderedTestIds: ['other', ...base.orderedTestIds],
-    dataCaseIndexes: { other: 0, verify: 2 }, optimization: { reuse: 'PAGE', maxConcurrency: 1, resourceGroups: { other: 'a', create: 'b' } } };
+    dataCaseIndexes: { other: 0, verify: 2 }, optimization: { reuse: 'PAGE', maxConcurrency: 1 } };
   const plan = failedRunPlan(original, ['delete']);
   assert.deepEqual(plan.dependencies, ['create', 'verify']);
   assert.deepEqual(plan.executionConfig.orderedTestIds, base.orderedTestIds);
   assert.deepEqual(plan.executionConfig.dataCaseIndexes, { verify: 2 });
-  assert.deepEqual(plan.executionConfig.optimization?.resourceGroups, { create: 'b' });
+  assert.deepEqual(plan.executionConfig.optimization, { reuse: 'PAGE', maxConcurrency: 1 });
   assert.deepEqual(plan.executionConfig.mappings, base.mappings);
   assert.deepEqual(failedRunPlan({ ...original, mappings: [] }, ['verify']).executionConfig.orderedTestIds, ['verify']);
   assert.equal(original.orderedTestIds.length, 4);

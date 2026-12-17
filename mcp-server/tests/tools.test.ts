@@ -32,7 +32,7 @@ test('MCP initializes and lists project, browser, and safe database metadata too
   const listed = await client.listTools();
   assert.deepEqual(new Set(listed.tools.map((tool) => tool.name)), new Set([
     'get_auth_status', 'refresh_auth', 'browser_start_authenticated', 'check_execution_readiness', 'validate_suite',
-    'get_run_batch', 'wait_for_batch', 'list_resource_blocks', 'get_platform_health',
+    'get_run_batch', 'wait_for_batch', 'get_platform_health',
     'browser_export_steps', 'browser_replay_steps', 'browser_validate_steps', 'browser_capture_value',
     'browser_wait_for_response', 'browser_wait_for_url', 'browser_handle_dialog', 'browser_switch_frame',
     'search_checks', 'batch_create_checks', 'batch_update_checks', 'clone_check', 'patch_check_steps',
@@ -68,7 +68,6 @@ test('auth and readiness tools scope requests and never forward storage state', 
   assert.deepEqual(await invoke('get_auth_status', scope), [{ environmentId: 'e', status: 'AVAILABLE' }]);
   assert.equal((await invoke('refresh_auth', scope)).path, '/projects/p/authentication/e/refresh');
   assert.equal((await invoke('get_platform_health')).path, '/health/platform');
-  assert.equal((await invoke('list_resource_blocks', { projectId: 'p' })).path, '/projects/p/resource-blocks');
   assert.deepEqual((await invoke('check_execution_readiness', { checkId: 'c', dataCaseIndex: 0 })).body, { dataCaseIndex: 0 });
   assert.equal((await invoke('validate_suite', { suiteId: 's' })).path, '/suites/s/validate');
   assert.equal((await invoke('browser_start_authenticated', { ...scope, url: 'https://fixture.test/' })).path, '/browser-sessions/authenticated');
@@ -169,17 +168,16 @@ test('run analysis redacts secrets, uses gateway links and compares executed ind
   assert.equal(JSON.parse(firstText(compared)).durationDeltaMs, -30);
 });
 
-test('suite summary measures same-resource overlap separately from concurrent independent work', async t => {
+test('suite summary reports concurrent independent work', async t => {
   const { client, server } = await connectedClient(async () => Response.json({ id: 's', status: 'FAILED',
-    concurrency: { peak: 3, overlapMs: 100 }, testRuns: ['a', 'b', 'a'].map((resourceId, i) => ({
+    concurrency: { peak: 3, overlapMs: 100 }, testRuns: ['a', 'b', 'a'].map((_, i) => ({
       id: String(i), status: i ? 'PASSED' : 'FAILED', assertions: { total: 2, failed: i ? 0 : 1, continued: i ? 0 : 1 },
-      executionMetrics: { resourceId, actualReuse: i ? 'PAGE' : 'OFF', executionStartedAt: new Date(0), executionFinishedAt: new Date(100) }
+      executionMetrics: { actualReuse: i ? 'PAGE' : 'OFF', executionStartedAt: new Date(0), executionFinishedAt: new Date(100) }
     })) }));
   t.after(async () => { await client.close(); await server.close(); });
   const report = JSON.parse(firstText(await client.callTool({ name: 'get_suite_execution_summary', arguments: { suiteRunId: 's' } })));
   assert.equal(report.assertions.total, 6);
   assert.equal(report.reuse.page, 2);
-  assert.deepEqual(report.isolation.overlaps, [{ resourceId: 'a', runIds: ['0', '2'], overlapMs: 100 }]);
 });
 
 test('environment and test data tools omit credentials and preserve original case indexes', async t => {
@@ -289,8 +287,7 @@ test('validate_check previews a draft, reports skipped steps and withholds trace
   assert.doesNotMatch(JSON.stringify(response), /private/);
 });
 
-test('browser checks round-trip resource guards and soft assertions and reject soft clicks', async t => {
-  const resourceGuard = { variable: 'ID', identitySelector: '#id', cleanSelector: '#clean', writePath: '/items/{{ID}}', reuseInitialNavigation: true };
+test('browser checks round-trip soft assertions and reject soft clicks', async t => {
   const steps = [{ action: 'assertText', selector: '#id', expected: 'abc', failureMode: 'continue' }, { action: 'assertVisible', selector: '#clean' }];
   let requests = 0;
   const { client, server } = await connectedClient(async (_url, init) => {
@@ -298,9 +295,8 @@ test('browser checks round-trip resource guards and soft assertions and reject s
     return Response.json(JSON.parse(String(init?.body)));
   });
   t.after(async () => { await client.close(); await server.close(); });
-  const response = await client.callTool({ name: 'create_check', arguments: { projectId: 'p', name: 'check', url: 'https://fixture.test', steps, resourceGuard } });
+  const response = await client.callTool({ name: 'create_check', arguments: { projectId: 'p', name: 'check', url: 'https://fixture.test', steps } });
   const check = JSON.parse(firstText(response));
-  assert.deepEqual(check.resourceGuard, resourceGuard);
   assert.deepEqual(check.steps, [steps[0], { ...steps[1], failureMode: 'stop' }]);
   const invalid = await client.callTool({ name: 'update_check', arguments: { checkId: 'a', steps: [{ action: 'click', failureMode: 'continue' }] } });
   assert.equal(invalid.isError, true);
@@ -308,7 +304,7 @@ test('browser checks round-trip resource guards and soft assertions and reject s
 });
 
 test('suite creation and patches forward concurrency, reuse and explicit resets without injecting defaults', async t => {
-  const optimization = { maxConcurrency: 2, reuse: 'PAGE', resourceGroups: { a: 'one', b: 'two' } };
+  const optimization = { maxConcurrency: 2, reuse: 'PAGE' };
   const { client, server } = await connectedClient(async (url, init) => {
     assert.equal(new URL(String(url)).pathname, init?.method === 'POST' ? '/projects/p/suites' : '/suites/s');
     return Response.json(JSON.parse(String(init?.body)));
@@ -316,7 +312,7 @@ test('suite creation and patches forward concurrency, reuse and explicit resets 
   t.after(async () => { await client.close(); await server.close(); });
   const created = await client.callTool({ name: 'create_suite', arguments: { projectId: 'p', name: 'suite', checkIds: ['a', 'b'], optimization } });
   assert.deepEqual(JSON.parse(firstText(created)).executionConfig.optimization, optimization);
-  for (const patch of [{ maxConcurrency: 4 }, { reuse: 'BROWSER' }, { resourceGroups: {} }, null]) {
+  for (const patch of [{ maxConcurrency: 4 }, { reuse: 'BROWSER' }, null]) {
     const response = await client.callTool({ name: 'update_suite_optimization', arguments: { suiteId: 's', optimization: patch } });
     assert.deepEqual(JSON.parse(firstText(response)), { executionConfig: { optimization: patch } });
   }

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { isBrowserAssertion } from '../types/step';
-import { resourceGuardSchema } from './execution.schema';
 import { validateBrowserAction } from '../services/browser-actions';
 import { GENERATORS, validateGeneratorOptions } from '../services/test-data-generators';
 
@@ -304,7 +303,6 @@ export const TestDataSchema = z.array(TestDataCaseSchema)
   });
 
 export const CreateTestSchema = z.object({
-  resourceGuard: resourceGuardSchema.nullable().optional(),
   moduleId: z.string().min(1).nullable().optional(),
   name: z.string().min(1).max(200),
   url: urlOrTemplate,
@@ -316,7 +314,6 @@ export const CreateTestSchema = z.object({
 });
 
 export const UpdateTestSchema = z.object({
-  resourceGuard: resourceGuardSchema.nullable().optional(),
   moduleId: z.string().min(1).nullable().optional(),
   name: CreateTestSchema.shape.name.optional(),
   url: CreateTestSchema.shape.url.optional(),

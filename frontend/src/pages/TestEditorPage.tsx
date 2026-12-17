@@ -266,7 +266,6 @@ export default function TestEditorPage() {
   const [databaseConnections, setDatabaseConnections] = useState<DatabaseConnection[]>([]);
   const [selectedRecordingEnvironmentId, setSelectedRecordingEnvironmentId] = useState<string | undefined>(undefined);
   const [useProjectAuthentication, setUseProjectAuthentication] = useState(true);
-  const [resourceGuard, setResourceGuard] = useState<Test['resourceGuard']>(null);
   const [recordingUrlHasTemplate, setRecordingUrlHasTemplate] = useState(false);
   const [recordLoading, setRecordLoading] = useState(false);
   const [validationResults, setValidationResults] = useState<StepValidationResult[] | undefined>();
@@ -362,7 +361,6 @@ export default function TestEditorPage() {
       setCurrentProjectId(test.projectId);
       setSelectedRecordingEnvironmentId(test.environmentId ?? undefined);
       setUseProjectAuthentication(test.useProjectAuthentication ?? true);
-      setResourceGuard(test.resourceGuard ?? null);
       void getProject(test.projectId, true)
         .then((project) => {
           if (cancelled) return;
@@ -503,7 +501,6 @@ export default function TestEditorPage() {
         device: normalizeDeviceForPayload(values.device),
         environmentId: selectedRecordingEnvironmentId ?? null,
         useProjectAuthentication,
-        resourceGuard,
         steps: stepsToSave,
         testData: currentApiTestData
       };
@@ -962,7 +959,6 @@ export default function TestEditorPage() {
           device: saved.device ?? null,
           environmentId: saved.environmentId ?? null,
           useProjectAuthentication: saved.useProjectAuthentication,
-          resourceGuard: saved.resourceGuard ?? null,
           testData: normalizeTestData(saved),
           selectedDataCaseIndex: selectedDataCaseIndex ?? null,
           steps: currentSteps
@@ -997,7 +993,6 @@ export default function TestEditorPage() {
         device: saved.device ?? null,
         environmentId: saved.environmentId ?? null,
         useProjectAuthentication: saved.useProjectAuthentication,
-        resourceGuard: saved.resourceGuard ?? null,
         testData: normalizeTestData(saved),
         selectedDataCaseIndex: selectedDataCaseIndex ?? null,
         steps: prepared.fixedSteps
@@ -1092,12 +1087,11 @@ export default function TestEditorPage() {
         device: normalizeDeviceForPayload(selectedDevice),
         environmentId: selectedRecordingEnvironmentId ?? null,
         useProjectAuthentication,
-        resourceGuard,
         testData: currentApiTestData,
         selectedDataCaseIndex: selectedDataCaseIndex ?? null,
         steps
       }),
-    [checkName, classification, selectedUrl, selectedDevice, selectedRecordingEnvironmentId, useProjectAuthentication, resourceGuard, currentApiTestData, selectedDataCaseIndex, steps]
+    [checkName, classification, selectedUrl, selectedDevice, selectedRecordingEnvironmentId, useProjectAuthentication, currentApiTestData, selectedDataCaseIndex, steps]
   );
 
   const dataCaseOptions = useMemo(
@@ -1360,37 +1354,6 @@ export default function TestEditorPage() {
                       <Text type="secondary" style={{ fontSize: 12 }}>
                         {t('editor.reusableAuthenticationHelp')}
                       </Text>
-                      <Checkbox checked={Boolean(resourceGuard)} disabled={isReadOnly} onChange={event =>
-                        setResourceGuard(event.target.checked ? { variable: '', identitySelector: '', cleanSelector: '', writePath: '', reuseInitialNavigation: false } : null)}>
-                        {t('execution.resourceGuard', 'Guard a write resource')}
-                      </Checkbox>
-                      {resourceGuard && <>
-                        {([
-                          ['variable', 'Literal Test Data variable', 'RECORD_ID'],
-                          ['identitySelector', 'Resource identity locator', '#resource-id'],
-                          ['cleanSelector', 'Clean state locator', '#clean'],
-                          ['writePath', 'Resource write path', '/records/{{RECORD_ID}}'],
-                          ['readinessPath', 'Read-only readiness path', '/ready/{{RECORD_ID}}'],
-                          ['accountVariable', 'Expected account variable', 'EXPECTED_ACCOUNT']
-                        ] as const).filter(([field]) => !resourceGuard.caseIsolation || !['writePath', 'readinessPath'].includes(field))
-                          .map(([field, label, placeholder]) => <label key={field}>
-                          <Text>{t(`execution.${field}`, label)}</Text>
-                          <Input value={resourceGuard[field] ?? ''} placeholder={placeholder} disabled={isReadOnly}
-                            onChange={event => setResourceGuard({
-                              ...resourceGuard,
-                              [field]: (field === 'readinessPath' || field === 'accountVariable') && !event.target.value ? undefined : event.target.value
-                            })} />
-                        </label>)}
-                        <Checkbox checked={resourceGuard.caseIsolation} disabled={isReadOnly}
-                          onChange={event => setResourceGuard({ ...resourceGuard, caseIsolation: event.target.checked,
-                            writePath: '', readinessPath: undefined, reuseInitialNavigation: false })}>
-                          {t('execution.caseIsolation')}
-                        </Checkbox>
-                        <Checkbox checked={resourceGuard.reuseInitialNavigation} disabled={isReadOnly || resourceGuard.caseIsolation}
-                          onChange={event => setResourceGuard({ ...resourceGuard, reuseInitialNavigation: event.target.checked })}>
-                          {t('execution.reusableNavigation', 'Allow skipping the repeated initial read-only navigation')}
-                        </Checkbox>
-                      </>}
                     </Space>
                   </Col>
                   {currentApiTestData.length > 0 && (

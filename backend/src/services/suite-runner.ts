@@ -99,9 +99,6 @@ export function validateSuiteConfiguration(input: {
       throw new Error(`Choose an enabled Test Data case for check "${test.id}".`);
     }
   }
-  for (const testId of Object.keys(config.optimization?.resourceGroups ?? {})) {
-    if (!config.orderedTestIds.includes(testId)) throw new Error('A resource group references an unavailable check.');
-  }
   if (executionMode === 'INDEPENDENT' && config.mappings.length > 0) {
     throw new Error('Variable mappings are only available in Sequential mode.');
   }
@@ -328,15 +325,12 @@ async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: strin
   return { ...nextRun, environmentId: suiteRun.environmentId };
 }
 
-export async function completeSuiteChild(testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[], data: Prisma.TestRunUpdateInput, permit?: { blockedReason?: string }) {
+export async function completeSuiteChild(testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[], data: Prisma.TestRunUpdateInput) {
   const next = await prisma.$transaction(async (tx) => {
     const current = await tx.testRun.findUnique({ where: { id: testRunId }, select: { suiteRunId: true } });
     if (current?.suiteRunId) await tx.$queryRaw`SELECT "id" FROM "SuiteRun" WHERE "id" = ${current.suiteRunId} FOR UPDATE`;
     const run = await tx.testRun.update({ where: { id: testRunId }, data });
-    if (permit) await tx.runResourcePermit.updateMany({
-      where: { runId: testRunId, finishedAt: null },
-      data: { finishedAt: new Date(), blockedReason: permit.blockedReason ?? null }
-    });
+    await tx.runSlot.deleteMany({ where: { runId: testRunId } });
     const nextRun = await finalizeSuiteChild(tx, testRunId, status, entries);
     if (current?.suiteRunId) {
       const parent = await tx.suiteRun.findUnique({ where: { id: current.suiteRunId }, select: { status: true } });
@@ -386,10 +380,6 @@ export async function recoverSuiteRuns() {
 }
 
 export async function expireSuiteHandoffs() {
-  // Recently completed permits invalidate parked pages if another run touched their resource.
-  await prisma.runResourcePermit.deleteMany({
-    where: { finishedAt: { lt: new Date(Date.now() - HANDOFF_TTL_MS) }, blockedReason: null }
-  });
   const expired = await prisma.suiteRun.findMany({
     where: { handoffExpiresAt: { lt: new Date() } },
     select: { id: true, status: true }
@@ -429,7 +419,7 @@ export function failedRunPlan(config: SuiteExecutionConfig, failedIds: string[])
     dataCaseIndexes: pick(config.dataCaseIndexes),
     mappings: config.mappings.filter(m => selected.has(m.targetTestId) && selected.has(m.sourceTestId))
   };
-  if (config.optimization) executionConfig.optimization = { ...config.optimization, resourceGroups: pick(config.optimization.resourceGroups) };
+  if (config.optimization) executionConfig.optimization = config.optimization;
   return { executionConfig, dependencies: orderedTestIds.filter(id => !failedIds.includes(id)) };
 }
 

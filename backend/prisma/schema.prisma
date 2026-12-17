@@ -91,7 +91,6 @@ model Test {
   device                   String?
   steps                    Json               @default("[]")
   testData                 Json               @default("[]")
-  resourceGuard            Json?
   environmentId            String?
   useProjectAuthentication Boolean            @default(true)
   projectId                String
@@ -110,6 +109,7 @@ model Test {
 }
 
 model TestRun {
+  slot                   RunSlot?
   id                     String            @id @default(cuid())
   status                 RunStatus         @default(PENDING)
   runMode                RunMode           @default(NORMAL)
@@ -153,23 +153,14 @@ model TestRun {
   @@index([suiteRunId, suiteOrder])
 }
 
-// Deliberately independent of Run deletion. An unfinished write must remain fenced.
-model RunResourcePermit {
-  caseIsolation Boolean @default(false)
-  runId         String   @id
-  projectId     String
-  environmentId String?
-  suiteRunId    String?
-  resourceId    String?
-  exclusive     Boolean
-  startedAt     DateTime @default(now())
-  heartbeatAt   DateTime @default(now())
-  finishedAt    DateTime?
-  blockedReason String?
-  recoveredAt   DateTime?
+// A slot counts one active execution against the instance and suite limits.
+model RunSlot {
+  run         TestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId       String   @id
+  suiteRunId  String?
+  heartbeatAt DateTime @default(now())
 
-  @@index([projectId, finishedAt])
-  @@index([suiteRunId, finishedAt])
+  @@index([suiteRunId])
 }
 
 // File names are logical keys. Only validation traces have a direct project owner.

@@ -36,7 +36,6 @@ export async function prepareRunVariableSnapshot(runId: string) {
     steps: run.test.steps,
     device: run.test.device,
     useProjectAuthentication: run.test.useProjectAuthentication,
-    resourceGuard: run.test.resourceGuard
   };
   if (run.variablesSnapshot) {
     if (!run.executionSnapshot) await prisma.testRun.updateMany({

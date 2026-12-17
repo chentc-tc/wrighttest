@@ -337,7 +337,7 @@ export async function localizationRoutes(fastify: FastifyInstance) {
 
   const capacity = async () => {
     const { runLimit, runRevision } = await ensureInstanceSettings();
-    const active = await prisma.runResourcePermit.count({ where: { finishedAt: null } });
+    const active = await prisma.runSlot.count();
     return { runLimit, runRevision, active, ...await workerCapacity(runLimit) };
   };
 

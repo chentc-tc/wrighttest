@@ -308,25 +308,11 @@ export type ReuseMode = 'OFF' | 'BROWSER' | 'PAGE';
 export interface SuiteOptimization {
   maxConcurrency: number;
   reuse: ReuseMode;
-  resourceGroups: Record<string, string>;
-}
-
-export interface ResourceGuard {
-  variable: string;
-  identitySelector: string;
-  cleanSelector: string;
-  caseIsolation?: boolean;
-  writePath: string;
-  readinessPath?: string;
-  accountVariable?: string;
-  reuseInitialNavigation: boolean;
 }
 
 export interface ExecutionMetrics {
   globalLimit?: number;
   workerId?: string;
-  caseIsolation?: boolean;
-  resourceId: string | null;
   environmentId: string | null;
   concurrencyLimit: number;
   serialReason: string | null;
@@ -338,8 +324,6 @@ export interface ExecutionMetrics {
   queuedMs?: number | null;
   queueClockSkewMs?: number;
   navigationReadyMs: number | null;
-  cleanup: 'not-required' | 'verified' | 'unknown';
-  cleanupReason: string | null;
 }
 
 export interface Suite {
@@ -505,7 +489,6 @@ export interface Test {
   device?: string | null;
   environmentId?: string | null;
   useProjectAuthentication: boolean;
-  resourceGuard?: ResourceGuard | null;
   steps: Step[];
   testData: TestDataCase[];
   projectId: string;

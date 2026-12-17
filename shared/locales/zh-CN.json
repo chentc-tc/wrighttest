@@ -1386,12 +1386,9 @@
   "http.requestHeaders": "请求头名称",
   "http.responseHeaders": "响应头名称"
   ,"execution.details": "执行详情"
-  ,"execution.resourceGroup": "预期资源标识"
-  ,"execution.actualResource": "资源标识"
   ,"execution.actualReuse": "实际复用"
   ,"execution.queue": "排队等待"
   ,"execution.navigation": "导航与就绪"
-  ,"execution.cleanup": "清场"
   ,"execution.reason": "执行决策"
   ,"execution.peak": "实际峰值并发"
   ,"execution.overlap": "实际运行重叠"
@@ -1400,16 +1397,10 @@
   ,"execution.reuse": "浏览器复用"
   ,"execution.off": "关闭"
   ,"execution.browser": "浏览器进程"
-  ,"execution.page": "同资源页面"
-  ,"execution.resourceGuard": "保护写入资源"
-  ,"execution.variable": "数据集字面值变量"
-  ,"execution.identitySelector": "资源身份定位器"
-  ,"execution.cleanSelector": "清洁状态定位器"
-  ,"execution.writePath": "资源写入路径"
-  ,"execution.reusableNavigation": "允许跳过重复的初始只读导航"
-  ,"execution.readinessPath": "只读就绪路径"
-  ,"execution.accountVariable": "预期账号变量",
-  "capacity.title": "全局正式 Run 并发上限（1–16）",
+  ,"execution.page": "复用页面"
+  ,"execution.pageHelp": "同一套件内沿用上一条检查的页面。首次跳转地址相同时跳过加载。页面状态会保留，请在每条检查结束时恢复测试数据。"
+  ,"execution.pageSequential": "切换为顺序执行即可复用页面。独立执行只复用浏览器进程。"
+  ,"capacity.title": "全局正式 Run 并发上限（1–16）",
   "capacity.save": "保存上限",
   "capacity.refresh": "刷新",
   "capacity.saved": "已保存并发上限",
@@ -1417,6 +1408,5 @@
   "capacity.status": "已占用许可 {{active}} / {{runLimit}} · 各 Worker 上限（12 秒内心跳）{{limits}} · 有效上限 {{effectiveLimit}}",
   "capacity.offline": "未收到 Worker 心跳，正式 Run 将排队。",
   "capacity.limited": "在线 Worker 的总容量低于全局上限。",
-  "capacity.help": "所有项目共享配额。调低后在途任务继续运行。Worker 容量、套件上限、项目或案件互斥可能进一步限制并发。MCP 浏览器预跑会话另计。",
-  "execution.caseIsolation": "按部署策略隔离案件。服务端须能核验账号、案件和清场状态。"
+  "capacity.help": "所有项目共享配额。调低后在途任务继续运行。Worker 容量和套件上限可能进一步限制并发。MCP 浏览器预跑会话另计。"
 }

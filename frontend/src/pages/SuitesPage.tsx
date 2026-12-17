@@ -14,7 +14,7 @@ import type { Environment, Suite, SuiteOptimization, Test } from '../types';
 
 const { Content } = Layout;
 const { Text } = Typography;
-const defaultOptimization: SuiteOptimization = { maxConcurrency: 1, reuse: 'OFF', resourceGroups: {} };
+const defaultOptimization: SuiteOptimization = { maxConcurrency: 1, reuse: 'OFF' };
 
 function formatTime(value?: string | null, locale?: string) {
   return value ? new Date(value).toLocaleString(locale) : '—';
@@ -111,10 +111,8 @@ export default function SuitesPage() {
           mappings: executionMode === 'SEQUENTIAL' ? mappings : [],
           dataCaseIndexes,
           optimization: {
-            ...optimization,
+            reuse: optimization.reuse,
             maxConcurrency: executionMode === 'SEQUENTIAL' ? 1 : optimization.maxConcurrency,
-            resourceGroups: Object.fromEntries(Object.entries(optimization.resourceGroups)
-              .filter(([id, value]) => selectedTestIds.includes(id) && value.trim()).map(([id, value]) => [id, value.trim()]))
           }
         }
       };
@@ -284,7 +282,11 @@ export default function SuitesPage() {
 
           <div>
             <Text strong className="wt-suite-label">{t('suites.executionMode')}</Text>
-            <Radio.Group value={executionMode} onChange={(event) => setExecutionMode(event.target.value)} style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+            <Radio.Group value={executionMode} onChange={(event) => {
+              const mode = event.target.value;
+              setExecutionMode(mode);
+              setOptimization(prev => ({ ...prev, reuse: mode === 'SEQUENTIAL' ? 'PAGE' : prev.reuse === 'PAGE' ? 'OFF' : prev.reuse }));
+            }} style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
               <Radio value="INDEPENDENT">{t('suites.independent')}</Radio>
               <Radio value="SEQUENTIAL">{t('suites.sequential')}</Radio>
             </Radio.Group>
@@ -301,11 +303,14 @@ export default function SuitesPage() {
                 options={[
                   { value: 'OFF', label: t('execution.off', 'Off') },
                   { value: 'BROWSER', label: t('execution.browser', 'Browser process') },
-                  { value: 'PAGE', label: t('execution.page', 'Same resource page') }
+                  { value: 'PAGE', label: t('execution.page', 'Reuse page'), disabled: executionMode !== 'SEQUENTIAL' }
                 ]} onChange={reuse => setOptimization({ ...optimization, reuse })} />
             </label>
           </Space>
 
+          {optimization.reuse === 'PAGE' && <Text type="secondary">
+            {executionMode === 'SEQUENTIAL' ? t('execution.pageHelp') : t('execution.pageSequential')}
+          </Text>}
           {selectedTestIds.filter((id) => (projectTests.find((item) => item.id === id)?.testData.length ?? 0) > 0).length > 0 ? <div>
             <Text strong>{t('suites.dataCaseSelection')}</Text>
             {selectedTestIds.filter((id) => (projectTests.find((item) => item.id === id)?.testData.length ?? 0) > 0).map((testId) => {
@@ -314,12 +319,6 @@ export default function SuitesPage() {
               return <div key={testId} style={{ marginTop: 8 }}>
                 <Text type="secondary">{test.name}</Text>
                 <Select style={{ width: '100%' }} value={dataCaseIndexes[testId]} placeholder={t('suites.chooseDataCase')} options={enabledCases.map((item) => ({ value: item.originalIndex, label: item.name }))} onChange={(value) => setDataCaseIndexes((current) => ({ ...current, [testId]: value }))} />
-                {(optimization.maxConcurrency > 1 || optimization.reuse === 'PAGE' || optimization.resourceGroups[testId]) && <label>
-                  <Text>{t('execution.resourceGroup', 'Expected resource identifier')}</Text>
-                  <Input value={optimization.resourceGroups[testId] ?? ''} onChange={event => setOptimization({
-                    ...optimization, resourceGroups: { ...optimization.resourceGroups, [testId]: event.target.value }
-                  })} />
-                </label>}
               </div>;
             })}
           </div> : null}
