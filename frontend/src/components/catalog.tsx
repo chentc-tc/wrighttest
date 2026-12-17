@@ -134,7 +134,10 @@ export function SuitePicker({ projectId, checks, selected, onChange, reload, cat
   const keys: string[] = [];
   function checkbox(label: string, items: ProjectCheck[], leaf = false) {
     const count = items.filter(t => chosen.has(t.id)).length;
+    // Label clicks focus the input after mouseup. Tree would scroll to its first node and unmount the input.
     return <Checkbox disabled={!items.length} checked={items.length > 0 && count === items.length} indeterminate={count > 0 && count < items.length}
+      onFocus={e => e.stopPropagation()}
+      onBlur={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()} onChange={e => {
         const ids = new Set(items.map(t => t.id));
         onChange(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.has(id)));
