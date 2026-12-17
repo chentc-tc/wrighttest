@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { saveScreenshot, saveFile, withTraceDirectory } from '../services/run-artifacts';
 import prisma from '../prisma';
 import redis from '../redis';
+import { publishCapacity } from './worker-capacity';
 import { testQueuePrefix, type TestJobData } from './queue';
 import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from './batch-sequencer';
 import { isBrowserAssertion, type FailureMode, type Step } from '../types/step';
@@ -223,6 +224,7 @@ let started = false;
 let testWorker: Worker<TestJobData> | null = null;
 let suiteRunCleanupTimer: NodeJS.Timeout | null = null;
 const workerId = randomUUID();
+let capacityTimer: NodeJS.Timeout | undefined;
 
 async function retryAdmission(job: Job<TestJobData>, token?: string): Promise<never> {
   await job.moveToDelayed(Date.now() + 300 + Math.floor(Math.random() * 150), token);
@@ -267,6 +269,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
   let target: ManagedTarget | undefined;
   let siteHeaders: Awaited<ReturnType<typeof loadRequestHeaders>> = [];
   let invalid: string | undefined;
+  let legacyOnCaseOrigin = false;
   try {
     let variables: ConstructorParameters<typeof VariableContext>[0] = {
       testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>
@@ -280,16 +283,29 @@ async function runTest(job: Job<TestJobData>, token?: string) {
     variableContext = new VariableContext(variables);
     const config = runSnapshot.suiteRun?.configSnapshot as SuiteExecutionConfig | undefined;
     if (!isAuthRefresh) target = resolveManagedTarget(test, variableContext, config?.optimization?.resourceGroups[testId]);
+    // Legacy Checks targeting the audited site cannot prove any narrower write boundary.
+    if (!target?.caseIsolation && process.env.CASE_ISOLATION_ORIGIN && process.env.CASE_ISOLATION_POLICY) {
+      const urls = [test.url, ...(test.steps as unknown as Step[]).flatMap(step =>
+        step.action === 'goto' && step.value ? [step.value] : [])];
+      legacyOnCaseOrigin = urls.some(value => {
+        try {
+          return new URL(resolveBrowserUrl(variableContext.interpolate(value))).origin === process.env.CASE_ISOLATION_ORIGIN;
+        } catch {
+          return true; // A dynamic target might resolve to the same site.
+        }
+      });
+    }
     siteHeaders = await loadRequestHeaders(test.projectId);
+    if (target?.caseIsolation && !runSnapshot.environmentId) invalid = 'Case isolation requires an authenticated environment.';
   } catch (error) {
     invalid = variableContext.redact(error instanceof Error ? error.message : String(error));
   }
   const plan = planExecution({
     suite: runSnapshot.suiteRun, suiteOrder: runSnapshot.suiteOrder, target,
-    sharedAuthentication: sharedAuthentication || siteHeaders.length > 0
+    sharedAuthentication: legacyOnCaseOrigin || (sharedAuthentication && !target?.caseIsolation) || siteHeaders.length > 0
   });
   const admission = await claimExecution({
-    ...plan,
+    ...plan, caseIsolation: legacyOnCaseOrigin || target?.caseIsolation,
     runId: testRunId, suiteRunId: runSnapshot.suiteRunId, projectId: test.projectId,
     environmentId: runSnapshot.environmentId, resourceId: target?.id ?? null, invalid
   });
@@ -385,6 +401,9 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       useProjectAuthentication: test.useProjectAuthentication,
       isAuthRefresh
     });
+    if (target?.caseIsolation && (!storageState || siteHeaders.length)) {
+      throw new Error('Case isolation requires saved authentication without shared headers.');
+    }
     if (plan.reuse === 'PAGE' && target?.reuseInitialNavigation && target.readinessUrl &&
         ((!storageState && !siteHeaders.length) || target.accountId) && runSnapshot.suiteRunId) {
       navigationReason = 'No compatible page from the immediately previous resource run on this worker';
@@ -775,7 +794,7 @@ async function runTest(job: Job<TestJobData>, token?: string) {
   } catch (error) {
     runError = new Error(errorMessage(error));
   } finally {
-    if (managed?.attemptedWrite || (managed && !runError)) {
+    if (managed?.attemptedWrite || (managed && (!runError || target?.caseIsolation))) {
       try {
         await checkPermit();
         await managed.verifyClean();
@@ -879,12 +898,14 @@ async function runTest(job: Job<TestJobData>, token?: string) {
       workerId,
       admissionBlocked: Boolean(admission.blocked),
       environmentId: runSnapshot.environmentId,
+      globalLimit: admission.globalLimit,
+      caseIsolation: Boolean(target?.caseIsolation),
       concurrencyLimit: plan.cap,
       serialReason: plan.fallback ?? (plan.predecessors.length ? 'Earlier Check in the same resource group' : null),
       requestedReuse: plan.reuse,
       actualReuse: pageReused ? 'PAGE' : browser && !browserCreated ? 'BROWSER' : 'OFF',
       navigationReason,
-      browserCreated, pagesCreated, queuedMs: admission.queuedMs, navigationReadyMs: navigationReadyMs ?? null,
+      browserCreated, pagesCreated, ...admission.timing, navigationReadyMs: navigationReadyMs ?? null,
       executionStartedAt: new Date(startedAt).toISOString(),
       executionFinishedAt: new Date().toISOString(),
       cleanup,
@@ -930,6 +951,14 @@ export async function startTestWorker() {
     concurrency: getTestWorkerConcurrency()
   });
 
+  const report = () => {
+    if (testWorker) void publishCapacity(workerId, testWorker.concurrency, workerRunning())
+      .catch(() => console.warn('[Worker] Capacity heartbeat failed.'));
+  };
+  report();
+  capacityTimer = setInterval(report, 3000);
+  capacityTimer.unref();
+
   testWorker.on('completed', (job) => {
     console.log(`[Worker] Job ${job.id} completed`);
   });
@@ -943,6 +972,8 @@ export async function stopTestWorker() {
   if (!testWorker) return;
   if (suiteRunCleanupTimer) clearInterval(suiteRunCleanupTimer);
   suiteRunCleanupTimer = null;
+  clearInterval(capacityTimer);
+  await publishCapacity(workerId, testWorker.concurrency, false).catch(() => undefined);
   await testWorker.close();
   await closeExecutionBrowsers();
   testWorker = null;

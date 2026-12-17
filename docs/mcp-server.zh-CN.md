@@ -262,7 +262,7 @@ env_vars = ["WRIGHTTEST_URL", "WRIGHTTEST_API_TOKEN"]
 
 - 并发上限为 1–16。复用可选 `OFF`、`BROWSER` 和 `PAGE`。只传 `maxConcurrency` 会保留其他设置，传 `resourceGroups` 会替换整个映射，传 `optimization: null` 重置优化。
 - Check 的 `resourceGuard` 需要资源变量名、身份定位器、清洁状态定位器与写入路径。示例路径 `/records/{{RECORD_ID}}`。资源 ID 必须来自非敏感、字面量测试数据，并与分组值一致。资源保护路径限制为单目标页面。
-- 同一资源会串行。未证明隔离、共享认证或 Worker 容量不足都可能降低并发。用 `get_suite_execution_summary` 查看 `concurrency.peak`、`overlapMs`、`reuse`、`isolation` 和 `missingMetrics`。没有测量数据时，不能认定隔离已通过。
+- 同一资源会串行。已审计的案件服务可按[案件隔离与全局上限](parallel-execution-local.md)设置 resourceGuard.caseIsolation；普通共享认证仍独占项目。未证明隔离、共享认证或 Worker 容量不足都可能降低并发。用 `get_suite_execution_summary` 查看 `concurrency.peak`、`overlapMs`、`reuse`、`isolation` 和 `missingMetrics`。没有测量数据时，不能认定隔离已通过。
 - 遇到资源阻塞，由 Owner 用 `list_resource_blocks` 查询。先核实旧任务已停止、业务资源已恢复，再由负责人处理。该工具不会自动解锁。
 
 ## 批量维护

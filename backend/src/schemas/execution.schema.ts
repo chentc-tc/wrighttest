@@ -4,13 +4,21 @@ export const resourceIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99
 
 export const resourceGuardSchema = z.object({
   variable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
+  caseIsolation: z.boolean().optional(),
   identitySelector: z.string().trim().min(1).max(500),
   cleanSelector: z.string().trim().min(1).max(500),
-  writePath: z.string().startsWith('/').max(500),
+  writePath: z.string().max(500).default(''),
   readinessPath: z.string().startsWith('/').max(500).optional(),
   accountVariable: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
   reuseInitialNavigation: z.boolean().default(false)
 }).strict().superRefine((guard, ctx) => {
+  if (guard.caseIsolation) {
+    if (!guard.accountVariable || guard.writePath || guard.readinessPath || guard.reuseInitialNavigation) {
+      ctx.addIssue({ code: 'custom', message: 'Case isolation requires an account variable and deployment-managed paths without page reuse.' });
+    }
+    return;
+  }
+  if (!guard.writePath.startsWith('/')) ctx.addIssue({ code: 'custom', path: ['writePath'], message: 'Write path is required.' });
   for (const field of ['writePath', 'readinessPath'] as const) {
     const path = guard[field];
     if (path && (path.includes('//') || !path.split('/').includes(`{{${guard.variable}}}`) ||

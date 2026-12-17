@@ -1,6 +1,7 @@
+import { casePayload, evidenceField } from './case-policy';
 import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
-import type { Browser, BrowserContext, CDPSession, Page } from 'playwright';
+import type { Request, Browser, BrowserContext, CDPSession, Page } from 'playwright';
 import { launchChromium } from '../utils/browser';
 import { resolveLocator } from '../utils/locator';
 import type { ManagedTarget } from './run-execution';
@@ -81,29 +82,102 @@ export class ManagedPage {
 
   constructor(readonly context: BrowserContext, readonly browser: BrowserHandle, private target: ManagedTarget) {}
 
+  private cookie?: string;
+  private expectedMarker?: string;
+
+  private async caseEvidence(path: string) {
+    const url = new URL(this.target.url).origin + path;
+    const response = await this.context.request.get(url, {
+      headers: { 'cache-control': 'no-store' }, maxRedirects: 0, timeout: 4000
+    });
+    try {
+      if (!response.ok() || response.headers()['set-cookie'] ||
+          !/^application\/json(?:;|$)/i.test(response.headers()['content-type'] ?? '')) {
+        throw new Error('Case evidence or immutable session unavailable.');
+      }
+      return await response.json() as unknown;
+    } finally {
+      await response.dispose();
+    }
+  }
+
+  private async checkSession() {
+    const state = await this.context.storageState({ indexedDB: true });
+    const [cookie] = state.cookies;
+    if (state.origins.length || state.cookies.length !== 1 || cookie.name !== this.target.policy?.cookie || !cookie.httpOnly ||
+        cookie.domain !== new URL(this.target.url).hostname || cookie.path !== '/' ||
+        !cookie.value || (cookie.expires > 0 && cookie.expires <= Date.now() / 1000) ||
+        (this.cookie && this.cookie !== pageCompatibilityKey(cookie))) {
+      throw new Error('Case session must use one immutable, host-scoped HttpOnly cookie.');
+    }
+    if (this.page && this.page.url() === this.target.url &&
+        await this.page.evaluate(() => sessionStorage.length > 0)) {
+      throw new Error('Unexpected case session storage.');
+    }
+    this.cookie = pageCompatibilityKey(cookie);
+  }
+
+  private async caseRequest(request: Request, url: URL, write: boolean) {
+    const { id, policy } = this.target;
+    if (!policy || this.fault || (write && this.pendingWrites.size > 1) || url.username || url.password ||
+        request.headers().authorization || request.headers()['x-http-method-override']) {
+      throw new Error('Unsupported case request.');
+    }
+    const path = url.pathname + url.search;
+    if (!write) {
+      const pagePath = this.target.url.split('#')[0];
+      if (request.method() !== 'GET' || request.postDataBuffer() ||
+          !(url.href === pagePath || path === policy.detail.path || path === policy.identity.path || policy.reads.includes(path))) {
+        throw new Error('Unexpected case read.');
+      }
+      await this.checkSession();
+      return this.context.request.get(url.href, { maxRedirects: 0, timeout: 15_000 });
+    }
+    if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers()['content-type'] ?? '')) {
+      throw new Error('Expected JSON case request.');
+    }
+    const data = casePayload(policy, request.method(), path, request.postData() ?? '', id);
+    await this.verifyIdentity();
+    await this.verifyReadiness(false);
+    await this.validatePermit?.();
+    await this.checkSession();
+    if (this.fault || !this.writes || this.parked) throw new Error('Case writes disabled.');
+    this.attemptedWrite = true;
+    return this.context.request.fetch(url.href, {
+      method: request.method(), data, headers: { 'content-type': 'application/json' }, maxRedirects: 0, timeout: 15_000
+    });
+  }
+
   async initialize(headers: SiteHeader[]) {
     const origin = new URL(this.target.url).origin;
+    if (this.target.caseIsolation) await this.checkSession();
     this.scopedHeaders = Object.fromEntries(headers.filter(rule => rule.origin === origin).map(rule => [rule.name.toLowerCase(), rule.value]));
-    await this.context.routeWebSocket('**/*', ws => { void ws.close().catch(() => undefined); });
+    await this.context.routeWebSocket('**/*', ws => {
+      if (this.target.caseIsolation) this.fault ??= new Error('Case sockets are unavailable.');
+      void ws.close().catch(() => undefined);
+    });
     await this.context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
       const write = !['GET', 'HEAD', 'OPTIONS'].includes(request.method());
-      const expectedNavigation = this.navigating && url.href === this.target.url;
-      const scopedWrite = this.writes && /^\/[A-Za-z0-9_/-]+$/.test(url.pathname) && !url.pathname.includes('//') &&
-        (url.pathname === this.target.writePrefix || url.pathname.startsWith(this.target.writePrefix + '/'));
+      const expectedNavigation = this.navigating && url.href === (this.target.caseIsolation ? this.target.url.split('#')[0] : this.target.url);
+      const scopedWrite = this.writes && (Boolean(this.target.policy) || /^\/[A-Za-z0-9_/-]+$/.test(url.pathname) && !url.pathname.includes('//') &&
+        (url.pathname === this.target.writePrefix || url.pathname.startsWith(this.target.writePrefix + '/')));
       if (this.parked || url.origin !== origin || (request.isNavigationRequest() && !expectedNavigation) || (write && !scopedWrite)) {
-        if (!this.parked && (write || request.isNavigationRequest())) this.fault ??= new Error('Browser request was outside the verified resource scope.');
+        if (!this.parked && (this.target.caseIsolation || write || request.isNavigationRequest())) this.fault ??= new Error('Browser request was outside the verified resource scope.');
         await route.abort().catch(() => undefined);
         return;
       }
       const forward = async () => {
         try {
           if (request.isNavigationRequest() || write) await this.validatePermit?.();
-          if (write) this.attemptedWrite = true;
+          if (write && !this.target.caseIsolation) this.attemptedWrite = true;
           // A redirect must never carry a write or navigation to an unverified target.
-          const response = await route.fetch({ headers: { ...request.headers(), ...this.scopedHeaders }, maxRedirects: 0, timeout: 15_000 });
+          const response = this.target.caseIsolation
+            ? await this.caseRequest(request, url, write)
+            : await route.fetch({ headers: { ...request.headers(), ...this.scopedHeaders }, maxRedirects: 0, timeout: 15_000 });
           try {
+            if (this.target.caseIsolation && response.headers()['set-cookie']) throw new Error('Session rotation blocked.');
             if (response.status() >= 300 && response.status() < 400 && response.status() !== 304) {
               throw new Error('Redirects are unavailable in a resource-guarded Check.');
             }
@@ -113,7 +187,7 @@ export class ManagedPage {
             await response.dispose();
           }
         } catch {
-          if (write || request.isNavigationRequest()) this.fault ??= new Error('Could not forward a verified resource request.');
+          if (this.target.caseIsolation || write || request.isNavigationRequest()) this.fault ??= new Error('Could not forward a verified resource request.');
           await route.abort().catch(() => undefined);
         }
       };
@@ -141,9 +215,10 @@ export class ManagedPage {
     if (this.page.url() !== this.target.url || this.context.pages().length !== 1 || this.page.frames().length !== 1) {
       throw new Error('Browser page is outside the verified target.');
     }
+    if (this.target.policy?.detail.marker && !this.expectedMarker) await this.verifyReadiness(true);
     const marker = resolveLocator(this.page, this.target.identitySelector);
     await expect(marker).toBeVisible({ timeout: 4_000 });
-    if ((await marker.textContent({ timeout: 1_000 }))?.trim() !== this.target.id) {
+    if ((await marker.textContent({ timeout: 1_000 }))?.trim() !== (this.expectedMarker ?? this.target.id)) {
       throw new Error('Page resource identity does not match the selected Test Data.');
     }
   }
@@ -171,6 +246,28 @@ export class ManagedPage {
   }
 
   async verifyReadiness(requireClean: boolean) {
+    if (this.target.policy) {
+      const { identity, detail } = this.target.policy;
+      await this.validatePermit?.();
+      await this.checkSession();
+      const user = await this.caseEvidence(identity.path);
+      if (evidenceField(user, identity.account) !== this.target.accountId) throw new Error('Unexpected authenticated account.');
+      const record = await this.caseEvidence(detail.path);
+      if (evidenceField(record, detail.id) !== this.target.id) throw new Error('Unexpected canonical case.');
+      if (detail.marker) {
+        const marker = evidenceField(record, detail.marker);
+        if (typeof marker !== 'string' || !marker.trim() || (this.expectedMarker && this.expectedMarker !== marker)) {
+          throw new Error('Invalid or changed server case marker.');
+        }
+        this.expectedMarker = marker;
+      }
+      const state = evidenceField(record, detail.clean);
+      if (state === undefined || (requireClean && state !== detail.cleanValue)) {
+        throw new ResourceCleanError('Case did not reach the approved server state.');
+      }
+      await this.checkSession();
+      return;
+    }
     if (this.target.readinessUrl) {
       await this.validatePermit?.();
       const response = await this.context.request.get(this.target.readinessUrl, {

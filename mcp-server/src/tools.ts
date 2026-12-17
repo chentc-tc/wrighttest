@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { jsonBody, redactStrings, WrightTestApi } from './api.js';
-import { compareRuns, failureAnalysis, suiteSummary, type SuiteReport } from './run-analysis.js';
+import { compareRuns, failureAnalysis, safeMetrics, suiteSummary, type SuiteReport } from './run-analysis.js';
 
 const browserAssertions = new Set(['assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount']);
 
@@ -63,7 +63,7 @@ const TestDataSchema = z.array(z.object({
 })).max(100);
 
 const ResourceGuard = z.object({
-  variable: z.string(), identitySelector: z.string(), cleanSelector: z.string(), writePath: z.string(),
+  variable: z.string(), caseIsolation: z.boolean().optional(), identitySelector: z.string(), cleanSelector: z.string(), writePath: z.string().optional(),
   readinessPath: z.string().optional(), accountVariable: z.string().optional(),
   reuseInitialNavigation: z.boolean().optional()
 }).strict().nullable().optional();
@@ -119,6 +119,8 @@ type ProjectSummary = {
 type RunPayload = {
   id: string;
   status: string;
+  executionMetrics?: SuiteReport['testRuns'][number]['executionMetrics'];
+  queuedAt?: string | null;
   startedAt?: string;
   finishedAt?: string | null;
   durationMs?: number | null;
@@ -298,6 +300,7 @@ function safeRunPayload(run: RunPayload, api: WrightTestApi) {
   const metadata = redactStrings({
     id: run.id,
     status: run.status,
+    queuedAt: run.queuedAt,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     durationMs: run.durationMs,
@@ -312,7 +315,7 @@ function safeRunPayload(run: RunPayload, api: WrightTestApi) {
     error: hasShortSecret ? undefined : run.error,
     dataCaseName: run.dataCaseName,
     dataCaseVariables: safeDataCaseVariables,
-    executionMetrics: run.executionMetrics,
+    executionMetrics: safeMetrics(run.executionMetrics),
     stepResults
   }, secrets);
   if (run.rawBrowserEvidence === true) {
@@ -915,7 +918,12 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
     description: `Get suite run state, ordered child check runs, safe handoff metadata, and errors. Variable values, including secrets, are never returned. Requires ${READ_ROLES}.`,
     inputSchema: { suiteRunId: z.string().min(1) }
   }, async ({ suiteRunId }) => {
-    try { return result(await api.request(`/suite-runs/${encodeURIComponent(suiteRunId)}`)); }
+    try {
+      const suite = await api.request<SuiteReport>(`/suite-runs/${encodeURIComponent(suiteRunId)}`);
+      return result({ ...suite, testRuns: suite.testRuns?.map(row => ({
+        ...row, executionMetrics: safeMetrics(row.executionMetrics)
+      })) });
+    }
     catch (error) { return fail(error); }
   });
 

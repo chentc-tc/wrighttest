@@ -13,7 +13,7 @@
   "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
-  "nav.language": "Language",
+  "nav.language": "Platform settings",
   "nav.primary": "Primary navigation",
   "nav.openNavigation": "Open navigation",
   "nav.collapseSidebar": "Collapse sidebar",
@@ -42,7 +42,7 @@
   "auth.signIn": "Sign in",
   "auth.invalidCredentials": "Invalid email or password",
   "auth.sessionUnavailable": "Your session could not be verified. Check the connection and try again.",
-  "language.pageTitle": "Instance language",
+  "language.pageTitle": "Platform settings",
   "language.pageDescription": "Choose the interface language for everyone using this WrightTest installation.",
   "language.interfaceLanguage": "Interface language",
   "language.interfaceLanguageHelp": "This setting applies to all users and projects. Users will see the new language after refreshing the page.",
@@ -1414,5 +1414,15 @@
   ,"execution.writePath": "Resource write path"
   ,"execution.reusableNavigation": "Allow skipping the repeated initial read-only navigation"
   ,"execution.readinessPath": "Read-only readiness path"
-  ,"execution.accountVariable": "Expected account variable"
+  ,"execution.accountVariable": "Expected account variable",
+  "capacity.title": "Global Run limit (1–16)",
+  "capacity.save": "Apply limit",
+  "capacity.refresh": "Refresh",
+  "capacity.saved": "Run limit saved",
+  "capacity.reload": "Unable to apply or load this setting. Refresh and retry.",
+  "capacity.status": "Open permits {{active}} / {{runLimit}} · Worker limits (12 s heartbeat) {{limits}} · Effective ceiling {{effectiveLimit}}",
+  "capacity.offline": "No reporting workers. Runs will queue.",
+  "capacity.limited": "Reported worker capacity is below the global limit.",
+  "capacity.help": "All projects share this limit. Lowering it drains existing runs. Worker capacity, suite limits, project and case locks can reduce throughput. MCP preview sessions have a separate quota.",
+  "execution.caseIsolation": "Isolate cases using the deployment policy. The server must verify the account, case and clean state."
 }

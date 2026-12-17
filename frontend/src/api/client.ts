@@ -93,6 +93,11 @@ export const api = axios.create({
   baseURL: BACKEND_URL
 });
 
+export type RunCapacity = { runLimit: number; runRevision: number; active: number; workerLimits: number[]; effectiveLimit: number };
+export const getRunCapacity = () => api.get<RunCapacity>('/instance/settings/runs').then(r => r.data);
+export const setRunCapacity = (runLimit: number, runRevision: number) =>
+  api.patch<RunCapacity>('/instance/settings/runs', { runLimit, runRevision }).then(r => r.data);
+
 export const getLanguageSettings = () =>
   api.get<{ activeLocale: string; packs: LanguagePackSummary[] }>('/instance/locales').then((r) => r.data);
 

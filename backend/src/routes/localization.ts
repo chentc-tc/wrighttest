@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { workerCapacity } from '../queue/worker-capacity';
 import prisma from '../prisma';
 import { getAuthUser, isProtectedAdminEmail } from '../utils/project-access';
 
@@ -332,6 +333,33 @@ export async function localizationRoutes(fastify: FastifyInstance) {
     });
 
     return { ok: true, locale: pack.locale, ...calculatePreview(parsed.data, merged) };
+  });
+
+  const capacity = async () => {
+    const { runLimit, runRevision } = await ensureInstanceSettings();
+    const active = await prisma.runResourcePermit.count({ where: { finishedAt: null } });
+    return { runLimit, runRevision, active, ...await workerCapacity(runLimit) };
+  };
+
+  fastify.get('/instance/settings/runs', async (request, reply) => {
+    if (!await requireInstanceAdmin(request, reply)) return;
+    return capacity();
+  });
+
+  fastify.patch('/instance/settings/runs', async (request, reply) => {
+    if (!await requireInstanceAdmin(request, reply)) return;
+    const parsed = z.strictObject({
+      runLimit: z.number().int().min(1).max(16),
+      runRevision: z.number().int().min(0).max(2147483646)
+    }).safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'Invalid run limit or revision' });
+    const { runLimit, runRevision } = parsed.data;
+    const changed = await prisma.instanceSettings.updateMany({
+      where: { id: 1, runRevision }, data: { runLimit, runRevision: { increment: 1 } }
+    });
+    if (!changed.count) return reply.status(409).send({ error: 'Settings changed. Reload and retry.' });
+    request.log.info({ actor: getAuthUser(request).userId, runLimit, runRevision }, 'Updated global Run limit');
+    return capacity();
   });
 
   fastify.patch('/instance/settings/language', async (request, reply) => {

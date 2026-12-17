@@ -315,6 +315,7 @@ export interface ResourceGuard {
   variable: string;
   identitySelector: string;
   cleanSelector: string;
+  caseIsolation?: boolean;
   writePath: string;
   readinessPath?: string;
   accountVariable?: string;
@@ -322,6 +323,9 @@ export interface ResourceGuard {
 }
 
 export interface ExecutionMetrics {
+  globalLimit?: number;
+  workerId?: string;
+  caseIsolation?: boolean;
   resourceId: string | null;
   environmentId: string | null;
   concurrencyLimit: number;
@@ -331,7 +335,8 @@ export interface ExecutionMetrics {
   navigationReason: string;
   browserCreated: number;
   pagesCreated: number;
-  queuedMs: number;
+  queuedMs?: number | null;
+  queueClockSkewMs?: number;
   navigationReadyMs: number | null;
   cleanup: 'not-required' | 'verified' | 'unknown';
   cleanupReason: string | null;
@@ -373,7 +378,7 @@ export interface SuiteRun {
   concurrency?: { peak: number; overlapMs: number };
   outputMetadata: Array<{ sourceTestId: string; outputVariable: string; targetTestId: string; targetVariable: string; type: string; secret: boolean }>;
   orderedChecks: Array<{ testId: string; name: string; order: number }>;
-  testRuns: Array<Pick<TestRun, 'totalSteps' | 'executedSteps' | 'failedSteps' | 'passedSteps' | 'unexecutedSteps'> & { id: string; testId: string; suiteOrder: number; status: string; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; executionMetrics?: ExecutionMetrics | null; test: { name: string } }>;
+  testRuns: Array<Pick<TestRun, 'totalSteps' | 'executedSteps' | 'failedSteps' | 'passedSteps' | 'unexecutedSteps'> & { id: string; testId: string; suiteOrder: number; status: string; queuedAt?: string | null; startedAt: string; finishedAt: string | null; durationMs: number | null; error: string | null; dataCaseName: string | null; dataCaseIndex: number | null; executionMetrics?: ExecutionMetrics | null; test: { name: string } }>;
 }
 
 export interface Environment {
@@ -509,6 +514,7 @@ export interface Test {
 }
 
 export interface TestRun {
+  queuedAt?: string | null;
   rawBrowserEvidence?: boolean;
   id: string;
   status: RunStatus;

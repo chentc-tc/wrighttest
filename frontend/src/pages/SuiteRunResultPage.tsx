@@ -1,3 +1,4 @@
+import { queueWait } from '../utils/queueWait';
 import { plainRunError } from '../utils/runError';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Descriptions, Space, Table, Tag, Typography } from 'antd';
@@ -59,6 +60,7 @@ export default function SuiteRunResultPage() {
         <div><span>{t('suiteRun.dataCase')}</span><strong>{item.testRun?.dataCaseName ?? '—'}</strong></div>
         {item.testRun?.executedSteps !== undefined && <div><span>{t('runResult.count.executed')}</span><strong>{item.testRun.executedSteps}/{item.testRun.totalSteps} · {t('runResult.count.failed')} {item.testRun.failedSteps}</strong></div>}
         <div><span>{t('suiteRun.duration')}</span><strong>{item.testRun?.durationMs == null ? '—' : `${(item.testRun.durationMs / 1000).toFixed(2)}s`}</strong></div>
+        <div><span>{t('execution.queue')}</span><strong>{queueWait(t, item.testRun?.executionMetrics?.queuedMs)}</strong></div>
         {item.testRun?.executionMetrics && <>
           <div><span>{t('execution.actualResource', 'Resource identifier')}</span><strong>{item.testRun.executionMetrics.resourceId ?? '—'}</strong></div>
           <div><span>{t('execution.actualReuse', 'Actual reuse')}</span><strong>{item.testRun.executionMetrics.actualReuse}</strong></div>
@@ -135,11 +137,11 @@ export default function SuiteRunResultPage() {
             } },
             { title: t('execution.actualReuse', 'Actual reuse'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => {
               const metrics = row.executionMetrics;
-              return metrics ? <Space direction="vertical" size={0}>
-                <Tag>{metrics.actualReuse}</Tag>
-                {metrics.serialReason && <Typography.Text type="secondary">{metrics.serialReason}</Typography.Text>}
-                <Typography.Text type="secondary">{t('execution.queue')} {t('execution.milliseconds', { value: metrics.queuedMs })}</Typography.Text>
-              </Space> : '—';
+              return <Space direction="vertical" size={0}>
+                {metrics && <Tag>{metrics.actualReuse}</Tag>}
+                {metrics?.serialReason && <Typography.Text type="secondary">{metrics.serialReason}</Typography.Text>}
+                <Typography.Text type="secondary">{t('execution.queue')} {queueWait(t, metrics?.queuedMs)}</Typography.Text>
+              </Space>;
             } },
             { title: t('suiteRun.duration'), dataIndex: 'durationMs', width: 120, render: (value: number | null) => value === null ? '—' : `${(value / 1000).toFixed(2)}s` },
             { title: t('suiteRun.result'), render: (_: unknown, row: SuiteRun['testRuns'][number]) => <Button onClick={() => navigate(`/runs/${row.id}`)}>{t('suiteRun.openResult')}</Button> }

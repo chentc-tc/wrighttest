@@ -7,7 +7,7 @@ import { enqueueTestRun } from '../queue/batch-sequencer';
 import { runStepProgress } from './run-step-progress';
 import { isBrowserAssertion } from '../types/step';
 import { suiteOptimizationSchema, type SuiteOptimization } from '../schemas/execution.schema';
-import { summarizeOverlap } from './run-execution';
+import { publicExecutionMetrics, summarizeOverlap } from './run-execution';
 
 const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -454,7 +454,7 @@ export async function getSafeSuiteRun(id: string) {
       finishedAt: true, createdAt: true,
       testRuns: {
         orderBy: { suiteOrder: 'asc' },
-        select: { id: true, testId: true, suiteOrder: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, stepResults: true, executionMetrics: true, test: { select: { name: true } } }
+        select: { id: true, testId: true, suiteOrder: true, status: true, queuedAt: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, stepResults: true, executionMetrics: true, test: { select: { name: true } } }
       }
     }
   });
@@ -468,7 +468,8 @@ export async function getSafeSuiteRun(id: string) {
   return {
     ...run,
     testRuns: run.testRuns.map(({ stepResults, ...child }) => ({
-      ...child, ...runStepProgress({ ...child, stepResults }), assertions: assertionCounts(stepResults)
+      ...child, executionMetrics: publicExecutionMetrics(child.executionMetrics),
+      ...runStepProgress({ ...child, stepResults }), assertions: assertionCounts(stepResults)
     })),
     concurrency: summarizeOverlap(run.testRuns.filter(item => item.executionMetrics &&
       !(item.executionMetrics as { admissionBlocked?: boolean }).admissionBlocked).map(item => item.executionMetrics)),

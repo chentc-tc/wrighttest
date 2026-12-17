@@ -1372,7 +1372,8 @@ export default function TestEditorPage() {
                           ['writePath', 'Resource write path', '/records/{{RECORD_ID}}'],
                           ['readinessPath', 'Read-only readiness path', '/ready/{{RECORD_ID}}'],
                           ['accountVariable', 'Expected account variable', 'EXPECTED_ACCOUNT']
-                        ] as const).map(([field, label, placeholder]) => <label key={field}>
+                        ] as const).filter(([field]) => !resourceGuard.caseIsolation || !['writePath', 'readinessPath'].includes(field))
+                          .map(([field, label, placeholder]) => <label key={field}>
                           <Text>{t(`execution.${field}`, label)}</Text>
                           <Input value={resourceGuard[field] ?? ''} placeholder={placeholder} disabled={isReadOnly}
                             onChange={event => setResourceGuard({
@@ -1380,7 +1381,12 @@ export default function TestEditorPage() {
                               [field]: (field === 'readinessPath' || field === 'accountVariable') && !event.target.value ? undefined : event.target.value
                             })} />
                         </label>)}
-                        <Checkbox checked={resourceGuard.reuseInitialNavigation} disabled={isReadOnly}
+                        <Checkbox checked={resourceGuard.caseIsolation} disabled={isReadOnly}
+                          onChange={event => setResourceGuard({ ...resourceGuard, caseIsolation: event.target.checked,
+                            writePath: '', readinessPath: undefined, reuseInitialNavigation: false })}>
+                          {t('execution.caseIsolation')}
+                        </Checkbox>
+                        <Checkbox checked={resourceGuard.reuseInitialNavigation} disabled={isReadOnly || resourceGuard.caseIsolation}
                           onChange={event => setResourceGuard({ ...resourceGuard, reuseInitialNavigation: event.target.checked })}>
                           {t('execution.reusableNavigation', 'Allow skipping the repeated initial read-only navigation')}
                         </Checkbox>

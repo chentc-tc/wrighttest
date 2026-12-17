@@ -1,3 +1,4 @@
+import { queueWait } from '../utils/queueWait';
 import { plainRunError } from '../utils/runError';
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
@@ -478,12 +479,20 @@ export default function RunResultPage() {
             </Row>
           </Col>
 
+          {run && !run.executionMetrics && <Col span={24}>
+            <Descriptions size="small" items={[
+              { key: 'queue', label: t('execution.queue'), children: queueWait(t) }
+            ]} />
+          </Col>}
           {run?.executionMetrics && <Col span={24}>
             <Card title={t('execution.details', 'Execution details')}>
               <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
+                ...(run.executionMetrics.globalLimit ? [{
+                  key: 'global', label: t('capacity.title'), children: run.executionMetrics.globalLimit
+                }] : []),
                 { key: 'resource', label: t('execution.actualResource', 'Resource identifier'), children: run.executionMetrics.resourceId ?? '—' },
                 { key: 'reuse', label: t('execution.actualReuse', 'Actual reuse'), children: run.executionMetrics.actualReuse },
-                { key: 'queue', label: t('execution.queue'), children: t('execution.milliseconds', { value: run.executionMetrics.queuedMs }) },
+                { key: 'queue', label: t('execution.queue'), children: queueWait(t, run.executionMetrics.queuedMs) },
                 { key: 'navigation', label: t('execution.navigation', 'Navigation and readiness'), children: run.executionMetrics.navigationReadyMs == null ? '—' : t('execution.milliseconds', { value: run.executionMetrics.navigationReadyMs }) },
                 { key: 'cleanup', label: t('execution.cleanup', 'Cleanup'), children: run.executionMetrics.cleanupReason ?? run.executionMetrics.cleanup },
                 { key: 'reason', label: t('execution.reason', 'Execution decision'), children: run.executionMetrics.serialReason ?? run.executionMetrics.navigationReason }

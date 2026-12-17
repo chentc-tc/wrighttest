@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Input, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, InputNumber, Input, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import { DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PageHeader from '../design-system/PageHeader';
 import {
+  getRunCapacity, setRunCapacity, type RunCapacity,
   applyLanguagePack,
   deleteLanguagePack,
   exportLanguagePack,
@@ -29,6 +30,43 @@ function downloadJson(value: unknown, filename: string) {
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(href);
+}
+
+function RunSettings() {
+  const { t } = useTranslation();
+  const [capacity, setCapacity] = useState<RunCapacity>();
+  const [limit, setLimit] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function update(save: boolean) {
+    setBusy(true);
+    try {
+      const next = save && capacity && limit !== null
+        ? await setRunCapacity(limit, capacity.runRevision) : await getRunCapacity();
+      setCapacity(next);
+      setLimit(next.runLimit);
+      if (save) message.success(t('capacity.saved'));
+    } catch {
+      message.error(t('capacity.reload'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => { void update(false); }, []);
+  return <Card title={t('capacity.title')}>
+    <Space direction="vertical">
+      <Space wrap>
+        <InputNumber aria-label={t('capacity.title')} min={1} max={16} value={limit}
+          disabled={busy || !capacity} onChange={setLimit} />
+        <Button type="primary" loading={busy} disabled={!limit || !Number.isInteger(limit) || limit < 1 ||
+          limit > 16 || limit === capacity?.runLimit} onClick={() => update(true)}>{t('capacity.save')}</Button>
+        <Button disabled={busy} onClick={() => update(false)}>{t('capacity.refresh')}</Button>
+      </Space>
+      {capacity && <Typography.Text>{t('capacity.status', { ...capacity, limits: capacity.workerLimits.join(' + ') || '0' })}</Typography.Text>}
+      {capacity && capacity.effectiveLimit < capacity.runLimit && <Alert type="warning" showIcon
+        message={t(capacity.workerLimits.length ? 'capacity.limited' : 'capacity.offline')} />}
+      <Typography.Text type="secondary">{t('capacity.help')}</Typography.Text>
+    </Space>
+  </Card>;
 }
 
 export default function InstanceLanguagePage() {
@@ -220,6 +258,7 @@ export default function InstanceLanguagePage() {
         breadcrumbs={[{ key: 'settings', label: t('nav.system') }, { key: 'language', label: t('nav.language') }]}
       />
 
+      <RunSettings />
       <Card title={t('language.interfaceLanguage')}>
         <Space direction="vertical" size={12} style={{ width: '100%', maxWidth: 560 }}>
           <Typography.Text type="secondary">{t('language.interfaceLanguageHelp')}</Typography.Text>

@@ -1,3 +1,4 @@
+import { publicExecutionMetrics } from '../services/run-execution';
 import { FastifyInstance } from 'fastify';
 import { openStoredArtifact, screenshotsDir, tracesDir } from '../services/run-artifacts';
 import { z } from 'zod';
@@ -429,6 +430,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     const screenshotIndices = screenshotUrls.flatMap((url, index) => url ? [index] : []);
     return {
       ...publicRun,
+      executionMetrics: publicExecutionMetrics(run.executionMetrics),
       rawBrowserEvidence: rawBrowserEvidence(),
       ...(protectedFrom >= 0 && run.error ? { error: 'Sensitive historical diagnostics were withheld.' } : {}),
       ...runStepProgress(run),

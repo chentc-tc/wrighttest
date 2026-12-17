@@ -45,14 +45,22 @@ export function compareRuns(before: Run, after: Run) {
     alignment: 'Executed step index and action only', steps: comparisons };
 }
 
+// Older servers may still send a signed duration. Keep an omitted field absent.
+export function safeMetrics(metrics?: Metrics | null) {
+  if (!metrics || !('queuedMs' in metrics)) return metrics;
+  const value = metrics.queuedMs;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? metrics : { ...metrics, queuedMs: null };
+}
+
 type Metrics = {
   actualReuse?: string; requestedReuse?: string; resourceId?: string; cleanup?: string; admissionBlocked?: boolean;
-  serialReason?: string; executionStartedAt?: string; executionFinishedAt?: string; queuedMs?: number; pagesCreated?: number;
+  serialReason?: string; executionStartedAt?: string; executionFinishedAt?: string; queuedMs?: number | null; queueClockSkewMs?: number; pagesCreated?: number;
 };
 export type SuiteReport = {
   id: string; status: string; executionMode: string; concurrency?: { peak: number; overlapMs: number };
   orderedChecks?: unknown[]; configSnapshot?: { optimization?: { maxConcurrency: number; reuse: string } };
-  testRuns: { id: string; testId: string; status: string; executionMetrics?: Metrics; failedSteps?: number;
+  testRuns: { id: string; testId: string; status: string; executionMetrics?: Metrics | null; failedSteps?: number;
     assertions?: { total: number; failed: number; continued: number } }[];
 };
 
@@ -90,6 +98,6 @@ export function suiteSummary(run: SuiteReport) {
     isolation: { timedResources: resources.size, overlaps, blocked: metrics.filter(m => m.admissionBlocked).length,
       verifiedCleanup: metrics.filter(m => m.cleanup === 'verified').length, unknownCleanup: metrics.filter(m => m.cleanup === 'unknown').length },
     missingMetrics: rows.length - metrics.length,
-    runs: rows.map(r => ({ runId: r.id, checkId: r.testId, status: r.status, failedSteps: r.failedSteps, metrics: r.executionMetrics }))
+    runs: rows.map(r => ({ runId: r.id, checkId: r.testId, status: r.status, failedSteps: r.failedSteps, metrics: safeMetrics(r.executionMetrics) }))
   };
 }

@@ -10,7 +10,7 @@ type QueueableRun = {
   environmentId?: string | null;
 };
 
-export const DEFAULT_TEST_WORKER_CONCURRENCY = 3;
+export const DEFAULT_TEST_WORKER_CONCURRENCY = 16;
 
 export function getTestWorkerConcurrency() {
   const configured = Number(process.env.TEST_WORKER_CONCURRENCY ?? DEFAULT_TEST_WORKER_CONCURRENCY);

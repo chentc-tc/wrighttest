@@ -33,7 +33,7 @@ export async function readinessRoutes(app: FastifyInstance) {
       if ('dataCaseIndexes' in args.data) Object.assign(config.dataCaseIndexes, args.data.dataCaseIndexes);
       if ('dataCaseIndex' in args.data && args.data.dataCaseIndex !== undefined) config.dataCaseIndexes[id] = args.data.dataCaseIndex;
       const ids = config.orderedTestIds;
-      const [checks, env, variables, connections, profile, blocks] = await Promise.all([
+      const [checks, env, variables, connections, profile, blocks, headerCount] = await Promise.all([
         prisma.test.findMany({ where: { projectId, id: { in: ids } } }),
         environmentId ? prisma.environment.findFirst({ where: { projectId, id: environmentId } }) : null,
         prisma.projectVariable.findMany({ where: { projectId }, select: { name: true, value: true, secret: true } }),
@@ -41,7 +41,8 @@ export async function readinessRoutes(app: FastifyInstance) {
         environmentId ? prisma.projectAuthState.findFirst({ where: { projectId, environmentId } }) : null,
         prisma.runResourcePermit.findMany({ where: { projectId, recoveredAt: null, OR: [
           { blockedReason: { not: null } }, { finishedAt: null, heartbeatAt: { lt: new Date(Date.now() - PERMIT_STALE_MS) } }
-        ] }, select: { resourceId: true } })
+        ] }, select: { resourceId: true, exclusive: true, caseIsolation: true } }),
+        prisma.projectRequestHeader.count({ where: { projectId, enabled: true } })
       ]);
       const errors: string[] = [], warnings: string[] = [];
       if (environmentId && !env) errors.push('Environment not found in project');
@@ -85,6 +86,9 @@ export async function readinessRoutes(app: FastifyInstance) {
           for (const key of [step.saveAs, step.saveResultAs, ...(step.http?.capture ?? []).map(c => c.saveAs)]) if (key) known.add(key);
         }
         let resource: string | undefined;
+        const isolated = Boolean((check.resourceGuard as { caseIsolation?: boolean } | null)?.caseIsolation);
+        if (isolated && !profile?.enabled) issue('Case isolation requires enabled project authentication');
+        if (isolated && headerCount) issue('Shared request headers are incompatible with case isolation');
         try {
           if (check.resourceGuard || config.optimization?.resourceGroups[check.id]) {
             const ctx = new VariableContext({
@@ -94,14 +98,15 @@ export async function readinessRoutes(app: FastifyInstance) {
             resource = resolveManagedTarget(check, ctx, config.optimization?.resourceGroups[check.id])?.id;
           }
         } catch (error) { issue(error instanceof Error ? error.message : 'Invalid resource guard'); }
-        if (blocks.some(b => !resource || !b.resourceId || b.resourceId === resource)) issue('Resource blocked by an unfinished run');
+        if (blocks.some(b => b.exclusive || b.caseIsolation !== isolated || !resource || !b.resourceId || b.resourceId === resource)) issue('Resource blocked by an unfinished run');
         if (resource && used.has(resource)) warnings.push(check.id + ': shared resource will serialize');
         if (resource) used.add(resource);
         if ((config.optimization?.maxConcurrency ?? 1) > 1 && (!resource || !config.optimization?.resourceGroups[check.id])) {
           warnings.push(check.id + ': resource isolation unproven, execution may serialize');
         }
         if ((config.optimization?.maxConcurrency ?? 1) > 1 && environmentId && check.useProjectAuthentication) {
-          warnings.push(check.id + ': shared authentication serializes execution');
+          warnings.push(check.id + (resource && isolated
+            ? ': case and account proof required at runtime' : ': shared authentication serializes execution'));
         }
       }
       return { ready: errors.length === 0, valid: errors.length === 0, errors, warnings, checkedIds: ids, environmentId,
